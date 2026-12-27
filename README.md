@@ -249,7 +249,7 @@ Optional:
 To rebuild `data/work-dates.json` (years by OpenOpus work id) from one or more reports plus Wikidata, keeping only strict matches and dropping works on which the two sources disagree:
 
 ```bash
-node scripts/build-work-dates.mjs news/date-proposals-20260410.json
+node scripts/build-work-dates.mjs news/date-proposals-20260410.json news/date-proposals-20261227.json
 ```
 
 ### 8) Composer biography backfill utility
