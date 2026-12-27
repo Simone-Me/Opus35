@@ -1,3 +1,4 @@
+import { format } from "date-fns";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext, useParams } from "react-router-dom";
 import IconStreamlineUltimateBinocular from "~icons/streamline-ultimate/binocular";
@@ -6,6 +7,7 @@ import IconStreamlineUltimateMusicOnOff1 from "~icons/streamline-ultimate/music-
 import IconStreamlineUltimateSafetyDrownHand from "~icons/streamline-ultimate/safety-drown-hand";
 import IconStreamlineUltimateSmileySmile1Bold from "~icons/streamline-ultimate/smiley-smile-1-bold";
 import CategoryModal from "../components/CategoryModal";
+import { getConcerts } from "../lib/concerts";
 import {
   CATEGORIES,
   CATEGORY_ORDER,
@@ -14,8 +16,8 @@ import {
 import { hasSupabaseCredentials } from "../lib/supabaseClient";
 import {
   enrichComposerFromWikipedia,
-  getComposerById,
-  getWorksByComposerId,
+  getComposerWithWorks,
+  refreshComposer,
 } from "../services/catalogService";
 import {
   deleteComposerNote,
@@ -24,6 +26,7 @@ import {
 } from "../services/composerNoteService";
 import {
   getUserLogs,
+  removeConcert,
   removeUserLogCategory,
   toggleUserLogCategory,
 } from "../services/logService";
@@ -69,6 +72,7 @@ function ComposerPage() {
 
   const [composer, setComposer] = useState(null);
   const [works, setWorks] = useState([]);
+  const [savedAt, setSavedAt] = useState(null);
   const [logs, setLogs] = useState([]);
 
   const [query, setQuery] = useState("");
@@ -117,14 +121,12 @@ function ComposerPage() {
       setEnrichmentNotice("");
 
       try {
-        const [composerData, worksData] = await Promise.all([
-          getComposerById(composerId),
-          getWorksByComposerId(composerId),
-        ]);
-
-        setComposer(composerData || null);
-        setWorks(worksData || []);
+        const data = await getComposerWithWorks(composerId);
+        setComposer(data.composer);
+        setWorks(data.works);
+        setSavedAt(data.savedAt);
       } catch (loadError) {
+        setComposer(null);
         setError(loadError.message);
       } finally {
         setIsLoading(false);
@@ -197,7 +199,7 @@ function ComposerPage() {
 
       try {
         await enrichComposerFromWikipedia(composer.id);
-        const freshComposer = await getComposerById(composer.id);
+        const freshComposer = await refreshComposer(composer.id);
         setComposer(freshComposer || composer);
       } catch (enrichError) {
         console.warn("Biography enrichment unavailable", enrichError);
@@ -263,12 +265,13 @@ function ComposerPage() {
     const values = new Set(["Philharmonie de Paris", "Opera de Paris"]);
 
     logs.forEach((log) => {
-      const heardPlace = log?.details?.heard?.place;
       const recordPlace = log?.details?.bought?.place;
 
-      if (heardPlace) {
-        values.add(heardPlace);
-      }
+      getConcerts(log).forEach((concert) => {
+        if (concert.place) {
+          values.add(concert.place);
+        }
+      });
 
       if (recordPlace) {
         values.add(recordPlace);
@@ -323,6 +326,22 @@ function ComposerPage() {
 
     const data = await getUserLogs(user.id);
     setLogs(data);
+  }
+
+  async function handleUpdateWorks() {
+    setIsWorksLoading(true);
+    setError("");
+
+    try {
+      const data = await getComposerWithWorks(composerId, { force: true });
+      setComposer(data.composer);
+      setWorks(data.works);
+      setSavedAt(data.savedAt);
+    } catch (updateError) {
+      setError(updateError.message);
+    } finally {
+      setIsWorksLoading(false);
+    }
   }
 
   function handleActionFilterToggle(category) {
@@ -395,7 +414,7 @@ function ComposerPage() {
     }
   }
 
-  async function handleModalRemove() {
+  async function handleModalRemove(concert) {
     if (!user?.id || !modalState.workId || !modalState.category) {
       return;
     }
@@ -403,11 +422,19 @@ function ComposerPage() {
     setIsSaving(true);
 
     try {
-      await removeUserLogCategory({
-        userId: user.id,
-        workId: modalState.workId,
-        category: modalState.category,
-      });
+      if (modalState.category === "heard") {
+        await removeConcert({
+          userId: user.id,
+          workId: modalState.workId,
+          concertId: concert.id,
+        });
+      } else {
+        await removeUserLogCategory({
+          userId: user.id,
+          workId: modalState.workId,
+          category: modalState.category,
+        });
+      }
       setModalState({
         isOpen: false,
         category: null,
@@ -672,7 +699,24 @@ function ComposerPage() {
           <div className="page-header">
             <div>
               <h2>All opus</h2>
-              <p className="text-muted">{filteredWorks.length} works found.</p>
+              <p className="text-muted">
+                {filteredWorks.length} works found.
+                {savedAt && (
+                  <>
+                    {" "}
+                    Saved on this device on{" "}
+                    {format(new Date(savedAt), "yyyy-MM-dd")}.{" "}
+                    <button
+                      type="button"
+                      className="text-btn"
+                      disabled={isWorksLoading}
+                      onClick={handleUpdateWorks}
+                    >
+                      Update
+                    </button>
+                  </>
+                )}
+              </p>
             </div>
             <div className="works-toolbar">
               <input
@@ -758,6 +802,10 @@ function ComposerPage() {
                                 key={`${work.id}-${category}`}
                               >
                                 {CATEGORIES[category]?.label || category}
+                                {category === "heard" &&
+                                  getConcerts(workLogLookup.get(work.id))
+                                    .length > 1 &&
+                                  ` ×${getConcerts(workLogLookup.get(work.id)).length}`}
                               </span>
                             ),
                           )}
@@ -871,6 +919,7 @@ function ComposerPage() {
         hasUsername={Boolean(social.username)}
         workTitle={modalState.workTitle}
         initialValues={modalState.initialValues}
+        concerts={getConcerts(workLogLookup.get(modalState.workId))}
         placeOptions={placeOptions}
         onClose={() =>
           setModalState({

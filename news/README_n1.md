@@ -239,7 +239,9 @@
 
 - Social: unique usernames, user search, `/social` page, concert requests with a notification bell, companions shown in the journal. Why: log concerts attended together, only with the other person's consent.
 - Mobile: one-line header with burger menu on scroll; the note icon now covers the work text so all actions fit.
-- Dates: strict SQL migration with verified Wikipedia years, removal of false years (e.g. `BWV.1052` read as year 1052), date column in Zibaldone.
+- Dates: years from Wikipedia and Wikidata, cross-checked, in `data/work-dates.json`; removal of false years (e.g. `BWV.1052` read as year 1052), date column in Zibaldone.
 - Security: weekly backup is encrypted (new secret `BACKUP_PASSPHRASE`); `.env` files are ignored by git.
 - Fixes: password reset now has a new-password form; composers with more than 1000 works load fully; daily recommendation changes at local midnight; journal details no longer print `[object Object]`; seed can be run again without erasing dates; pages open from the top.
 - Discover is loaded on demand; removed unused files.
+- Journal: the same work can be logged at several concerts, each with its own details and companions.
+- Catalog: all 220 OpenOpus composers instead of 77; works are saved on the device and downloaded per composer or all at once.

@@ -1,6 +1,6 @@
 import { hasSupabaseCredentials, supabase } from "../lib/supabaseClient";
 import { normalizeUsername } from "../lib/username";
-import { upsertUserLogCategory } from "./logService";
+import { saveConcert, upsertUserLogCategory } from "./logService";
 
 async function callRpc(name, params) {
   if (!hasSupabaseCredentials) {
@@ -59,18 +59,18 @@ export function getMyInvitations() {
   return callRpc("get_my_invitations");
 }
 
-export function inviteToConcert({ workId, recipientId }) {
+export function inviteToConcert({ workId, recipientId, concertDate }) {
   return callRpc("invite_to_concert", {
     p_work_id: workId,
     p_recipient_id: recipientId,
+    p_concert_date: concertDate,
   });
 }
 
-export function respondToInvitation({ invitationId, accept, replace = false }) {
+export function respondToInvitation({ invitationId, accept }) {
   return callRpc("respond_to_invitation", {
     p_invitation_id: invitationId,
     p_accept: accept,
-    p_replace: replace,
   });
 }
 
@@ -91,13 +91,21 @@ export async function saveCategoryWithInvites({
   details,
   invitees = [],
 }) {
-  await upsertUserLogCategory({ userId, workId, category, details });
+  if (category === "heard") {
+    await saveConcert({ userId, workId, concert: details });
+  } else {
+    await upsertUserLogCategory({ userId, workId, category, details });
+  }
 
   const failures = [];
 
   for (const invitee of invitees) {
     try {
-      await inviteToConcert({ workId, recipientId: invitee.id });
+      await inviteToConcert({
+        workId,
+        recipientId: invitee.id,
+        concertDate: details.date,
+      });
     } catch (inviteError) {
       failures.push(`@${invitee.username}: ${inviteError.message}`);
     }

@@ -406,8 +406,8 @@ function CategoryModalForm({
 
           <div className="modal-actions">
             {canRemove && (
-              <button type="button" className="btn" onClick={onRemove}>
-                Remove category
+              <button type="button" className="btn" onClick={() => onRemove(values)}>
+                {category === "heard" ? "Remove concert" : "Remove category"}
               </button>
             )}
             <button type="button" className="btn" onClick={onClose}>
@@ -427,13 +427,82 @@ function CategoryModalForm({
   );
 }
 
+function ConcertList({ workTitle, concerts, onSelect, onClose }) {
+  return (
+    <div className="modal-overlay" role="dialog" aria-modal="true">
+      <div className="modal-card">
+        <h2>Your concerts</h2>
+        <p className="text-muted">{workTitle}</p>
+        <ul className="user-list">
+          {concerts.map((concert) => (
+            <li className="user-row" key={concert.id}>
+              <span>
+                {[concert.date || "No date", concert.place, concert.orchestra]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+              <button
+                type="button"
+                className="btn btn-small"
+                onClick={() => onSelect(concert)}
+              >
+                Edit
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="modal-actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Close
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => onSelect({})}
+          >
+            Add another concert
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ConcertModal({ concerts, ...props }) {
+  const [selected, setSelected] = useState(concerts.length === 0 ? {} : null);
+
+  if (!selected) {
+    return (
+      <ConcertList
+        workTitle={props.workTitle}
+        concerts={concerts}
+        onSelect={setSelected}
+        onClose={props.onClose}
+      />
+    );
+  }
+
+  return (
+    <CategoryModalForm
+      {...props}
+      initialValues={selected}
+      canRemove={Boolean(selected.id)}
+    />
+  );
+}
+
 // Mounted only while open, so every opening starts from fresh values.
-function CategoryModal({ isOpen, ...props }) {
+// With "concerts" the user first picks which one to edit, or adds another.
+function CategoryModal({ isOpen, concerts, ...props }) {
   if (!isOpen || !FORM_FIELDS[props.category]) {
     return null;
   }
 
-  return <CategoryModalForm {...props} />;
+  return props.category === "heard" && concerts ? (
+    <ConcertModal {...props} concerts={concerts} />
+  ) : (
+    <CategoryModalForm {...props} />
+  );
 }
 
 export default CategoryModal;

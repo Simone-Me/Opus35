@@ -243,10 +243,6 @@ textarea {
   overflow-wrap: anywhere;
 }
 
-.notification-warning {
-  color: var(--accent);
-}
-
 .notification-actions {
   display: flex;
   flex-wrap: wrap;
@@ -271,6 +267,30 @@ textarea {
 .username-prompt {
   margin: 0;
   border-color: var(--accent);
+}
+
+.catalog-download {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.8rem 0;
+}
+
+.catalog-download .alert {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.text-btn {
+  border: 0;
+  padding: 0.2rem 0;
+  background: transparent;
+  color: var(--text-main);
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
 .social-card {

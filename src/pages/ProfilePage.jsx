@@ -8,7 +8,12 @@ import {
   PROFILE_TABS,
 } from "../lib/categories";
 import { getConcertCompanions } from "../lib/companions";
-import { getUserLogs, removeUserLogCategory } from "../services/logService";
+import { getConcerts } from "../lib/concerts";
+import {
+  getUserLogs,
+  removeConcert,
+  removeUserLogCategory,
+} from "../services/logService";
 import {
   deleteProfileNote,
   getProfileNotes,
@@ -91,15 +96,23 @@ function ProfilePage() {
           : categories.filter((category) => category === activeTab);
 
       scopedCategories.forEach((category) => {
-        expandedRows.push({
-          id: `${log.id}:${category}`,
-          logId: log.id,
-          workId: log.work_id,
-          category,
-          details: log.details?.[category] || {},
-          createdAt: log.created_at,
-          updatedAt: log.updated_at,
-          work: log.works,
+        // One row per concert, one row for every other category.
+        const entries =
+          category === "heard"
+            ? getConcerts(log)
+            : [log.details?.[category] || {}];
+
+        entries.forEach((details, index) => {
+          expandedRows.push({
+            id: `${log.id}:${category}:${details.id || index}`,
+            logId: log.id,
+            workId: log.work_id,
+            category,
+            details,
+            createdAt: log.created_at,
+            updatedAt: log.updated_at,
+            work: log.works,
+          });
         });
       });
     });
@@ -135,11 +148,19 @@ function ProfilePage() {
     }
 
     try {
-      await removeUserLogCategory({
-        userId: user.id,
-        workId: row.workId,
-        category: row.category,
-      });
+      if (row.category === "heard") {
+        await removeConcert({
+          userId: user.id,
+          workId: row.workId,
+          concertId: row.details.id,
+        });
+      } else {
+        await removeUserLogCategory({
+          userId: user.id,
+          workId: row.workId,
+          category: row.category,
+        });
+      }
       await refreshLogs();
     } catch (deleteError) {
       setError(deleteError.message);
@@ -234,8 +255,11 @@ function ProfilePage() {
 
     const details = row.details || {};
     // Only plain text fields: "vocals" is a list and has its own editor.
-    const values = Object.values(details)
-      .filter((value) => typeof value === "string" && value)
+    const values = Object.entries(details)
+      .filter(
+        ([key, value]) => key !== "id" && typeof value === "string" && value,
+      )
+      .map(([, value]) => value)
       .slice(0, 3);
 
     if (row.category === "heard") {

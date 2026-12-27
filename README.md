@@ -90,7 +90,7 @@ Main menu labels in UI:
 #### Zibaldone
 
 - Loads all works with linked composer metadata
-- Uses batched Supabase reads so catalogs larger than 1000 rows are fully loaded
+- Shows the works saved on the device, with a button to download the full catalog
 - Includes one daily random recommendation per signed-in user
 - Reuses the same recommendation until end of day (23:59)
 - Avoids repeating works already recommended during the previous 365 days
@@ -116,7 +116,7 @@ Main menu labels in UI:
 - User search matches the start of the username and exposes only id and username, never email or journal
 - Inviting someone to a concert needs a `heard` entry with a date; the private comment is never shared
 - The bell shows received requests and answers to sent ones, refreshed every minute while the tab is visible
-- Accepting adds the concert to the recipient's journal; if the same work is already logged on another date, the app warns that accepting replaces it
+- Accepting adds the concert to the recipient's journal, next to any other concert of the same work; if that date is already logged, only missing details are filled in
 - A declined request cannot be sent again for the same concert; pending ones can be cancelled and accepted ones unlinked
 
 #### Stats
@@ -162,20 +162,24 @@ Main menu labels in UI:
 
 Script: `scripts/seed-openopus.mjs`
 
-- Fetches recommended composers from OpenOpus
+- Fetches all composers from OpenOpus (220)
 - Upserts into `public.composers`
 - For each composer, fetches all works and upserts into `public.works`
 - Uses chunked upserts for large payloads
-- Does not touch `publication_year`: OpenOpus provides no dates
+- OpenOpus provides no dates: `publication_year` comes from `data/work-dates.json`
 - If a single composer work fetch fails, the script logs warning and continues
 
 ### 2) Runtime catalog reads
 
 Service: `src/services/catalogService.js`
 
-- `getComposerCatalog()` for Browse
-- `getComposerById()` and `getWorksByComposerId()` for Composer page
-- `getWorksIndex()` for Zibaldone
+The catalog is kept on each device (IndexedDB, `src/lib/localStore.js`), the journal only in Supabase:
+
+- the composer list is small and refreshed daily
+- a composer's works are downloaded once, on first opening or with the download button in Browse, and kept for 30 days (`Update` on the composer page refreshes them)
+- `Download all works` saves the whole catalog
+- Zibaldone searches the works saved on the device, without network requests
+- the daily recommendation is picked by the database among all works
 
 ### 3) User-generated data
 
@@ -183,6 +187,7 @@ Service: `src/services/logService.js`
 
 - One row per `(user_id, work_id)` in `user_logs`
 - Multiple categories stored in `categories text[]`
+- `details.heard` is a list of concerts, so a work can be heard many times (older entries with a single object are still read)
 - Per-category metadata stored in `details jsonb` under keys like `details.heard` and `details.bought`
 - Toggling/removing categories updates arrays/details and deletes row when no categories remain
 
@@ -241,10 +246,10 @@ Optional:
 - `npm run dates:propose -- --out=news/date-proposals-custom.json`
 - `npm run dates:propose -- --url=https://... --key=...`
 
-To turn a report into SQL, keeping only strictly verified matches:
+To rebuild `data/work-dates.json` (years by OpenOpus work id) from one or more reports plus Wikidata, keeping only strict matches and dropping works on which the two sources disagree:
 
 ```bash
-node scripts/build-date-migration.mjs news/date-proposals-20260410.json supabase/migrations/202612270002_work_dates.sql
+node scripts/build-work-dates.mjs news/date-proposals-20260410.json
 ```
 
 ### 8) Composer biography backfill utility
@@ -407,7 +412,7 @@ If upgrading from an earlier phase, run:
 - `supabase/migrations/20260409_profile_notes.sql`
 - `supabase/migrations/202604100001_composer_notes_daily_recommendations.sql`
 - `supabase/migrations/202612270001_social.sql`
-- `supabase/migrations/202612270002_work_dates.sql` (data only; run it after seeding on a database whose work ids match the report)
+- `supabase/load_catalog.sql` (composers, works and dates, loaded by the database itself)
 
 For password reset, add `<site-url>/auth?mode=recovery` to Supabase → Authentication → URL Configuration → Redirect URLs.
 

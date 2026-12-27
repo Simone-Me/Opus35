@@ -1,13 +1,66 @@
+import {
+  clearLocal,
+  readAllLocal,
+  readLocal,
+  writeLocal,
+} from "../lib/localStore";
 import { hasSupabaseCredentials, supabase } from "../lib/supabaseClient";
 
+// The catalog (composers and works) is public and rarely changes, so it is
+// kept on the device and only downloaded when missing or old. The personal
+// journal always stays in Supabase.
+const DAY_MS = 24 * 60 * 60 * 1000;
+const COMPOSERS_KEY = "composers";
+const COMPOSERS_MAX_AGE = DAY_MS;
+const WORKS_PREFIX = "works:";
+const WORKS_MAX_AGE = 30 * DAY_MS;
 const WORKS_BATCH_SIZE = 1000;
+const COMPOSER_COLUMNS =
+  "id,name,complete_name,epoch,birth,death,bio,portrait_url,wikipedia_url";
+const WORK_COLUMNS = "id,title,genre,publication_year,composer_id";
 
-function normalizeComposerLink(composerValue) {
-  if (Array.isArray(composerValue)) {
-    return composerValue[0] || null;
+// Supabase returns at most 1000 rows per request (Bach alone has more).
+async function fetchAllRows(buildQuery) {
+  const rows = [];
+
+  while (true) {
+    const { data, error } = await buildQuery(rows.length).range(
+      rows.length,
+      rows.length + WORKS_BATCH_SIZE - 1,
+    );
+
+    if (error) {
+      throw error;
+    }
+
+    rows.push(...(data || []));
+
+    if (!data || data.length < WORKS_BATCH_SIZE) {
+      return rows;
+    }
+  }
+}
+
+// Uses the copy on the device while it is recent. An old copy is still better
+// than nothing when the network fails.
+async function readThrough({ key, maxAge, download, force = false }) {
+  const local = await readLocal(key).catch(() => undefined);
+
+  if (local && !force && Date.now() - local.savedAt < maxAge) {
+    return local;
   }
 
-  return composerValue || null;
+  try {
+    const fresh = { ...(await download()), savedAt: Date.now() };
+    await writeLocal([[key, fresh]]);
+    return fresh;
+  } catch (downloadError) {
+    if (local && !force) {
+      return local;
+    }
+
+    throw downloadError;
+  }
 }
 
 export async function getComposerCatalog() {
@@ -15,28 +68,30 @@ export async function getComposerCatalog() {
     return [];
   }
 
-  const { data, error } = await supabase
-    .from("composers")
-    .select("id,name,complete_name,epoch,bio,portrait_url,wikipedia_url")
-    .order("name", { ascending: true });
+  const { composers } = await readThrough({
+    key: COMPOSERS_KEY,
+    maxAge: COMPOSERS_MAX_AGE,
+    download: async () => {
+      const { data, error } = await supabase
+        .from("composers")
+        .select("id,name,complete_name,epoch")
+        .order("name", { ascending: true });
 
-  if (error) {
-    throw error;
-  }
+      if (error) {
+        throw error;
+      }
 
-  return data || [];
+      return { composers: data || [] };
+    },
+  });
+
+  return composers;
 }
 
-export async function getComposerById(composerId) {
-  if (!hasSupabaseCredentials || !composerId) {
-    return null;
-  }
-
+async function fetchComposer(composerId) {
   const { data, error } = await supabase
     .from("composers")
-    .select(
-      "id,name,complete_name,epoch,birth,death,bio,portrait_url,wikipedia_url",
-    )
+    .select(COMPOSER_COLUMNS)
     .eq("id", composerId)
     .maybeSingle();
 
@@ -45,6 +100,38 @@ export async function getComposerById(composerId) {
   }
 
   return data;
+}
+
+// Composer details with all their works: { composer, works, savedAt }.
+export async function getComposerWithWorks(composerId, { force } = {}) {
+  if (!hasSupabaseCredentials || !composerId) {
+    return { composer: null, works: [] };
+  }
+
+  return readThrough({
+    key: WORKS_PREFIX + composerId,
+    maxAge: WORKS_MAX_AGE,
+    force,
+    download: async () => {
+      const [composer, works] = await Promise.all([
+        fetchComposer(composerId),
+        fetchAllRows(() =>
+          supabase
+            .from("works")
+            .select(WORK_COLUMNS)
+            .eq("composer_id", composerId)
+            .order("title", { ascending: true })
+            .order("id", { ascending: true }),
+        ),
+      ]);
+
+      if (!composer) {
+        throw new Error("Composer not found.");
+      }
+
+      return { composer, works };
+    },
+  });
 }
 
 export async function enrichComposerFromWikipedia(composerId) {
@@ -66,62 +153,68 @@ export async function enrichComposerFromWikipedia(composerId) {
   return data;
 }
 
-// Supabase returns at most 1000 rows per request (Bach alone has more).
-async function fetchAllRows(buildQuery) {
-  const rows = [];
+// Reloads the composer after an enrichment and updates the local copy.
+export async function refreshComposer(composerId) {
+  const composer = await fetchComposer(composerId);
+  const local = await readLocal(WORKS_PREFIX + composerId);
 
-  while (true) {
-    const { data, error } = await buildQuery().range(
-      rows.length,
-      rows.length + WORKS_BATCH_SIZE - 1,
-    );
-
-    if (error) {
-      throw error;
-    }
-
-    rows.push(...(data || []));
-
-    if (!data || data.length < WORKS_BATCH_SIZE) {
-      return rows;
-    }
+  if (composer && local) {
+    await writeLocal([[WORKS_PREFIX + composerId, { ...local, composer }]]);
   }
+
+  return composer;
 }
 
-export async function getWorksByComposerId(composerId) {
-  if (!hasSupabaseCredentials || !composerId) {
-    return [];
+export async function getDownloadedComposerIds() {
+  const entries = await readAllLocal(WORKS_PREFIX);
+  return entries.map((entry) => entry.composer.id);
+}
+
+// Every work kept on this device, with its composer.
+export async function getLocalWorksIndex() {
+  const entries = await readAllLocal(WORKS_PREFIX);
+
+  return entries
+    .flatMap(({ composer, works }) =>
+      works.map((work) => ({ ...work, composer })),
+    )
+    .sort((left, right) => left.title.localeCompare(right.title));
+}
+
+export async function downloadFullCatalog(onProgress) {
+  const { count, error } = await supabase
+    .from("works")
+    .select("id", { count: "exact", head: true });
+
+  if (error) {
+    throw error;
   }
 
-  return fetchAllRows(() =>
-    supabase
+  const composers = await fetchAllRows(() =>
+    supabase.from("composers").select(COMPOSER_COLUMNS).order("id"),
+  );
+  const works = await fetchAllRows((loaded) => {
+    onProgress(count ? Math.min(loaded / count, 1) : 0);
+
+    return supabase
       .from("works")
-      .select(
-        "id,title,genre,publication_year,popularity,openopus_id,composer_id",
-      )
-      .eq("composer_id", composerId)
+      .select(WORK_COLUMNS)
       .order("title", { ascending: true })
-      .order("id", { ascending: true }),
+      .order("id", { ascending: true });
+  });
+
+  const worksByComposer = new Map(composers.map(({ id }) => [id, []]));
+  works.forEach((work) => worksByComposer.get(work.composer_id)?.push(work));
+
+  const savedAt = Date.now();
+  await writeLocal(
+    composers.map((composer) => [
+      WORKS_PREFIX + composer.id,
+      { composer, works: worksByComposer.get(composer.id), savedAt },
+    ]),
   );
 }
 
-export async function getWorksIndex() {
-  if (!hasSupabaseCredentials) {
-    return [];
-  }
-
-  const rows = await fetchAllRows(() =>
-    supabase
-      .from("works")
-      .select(
-        "id,title,genre,publication_year,popularity,openopus_id,composers(id,name,complete_name,epoch)",
-      )
-      .order("title", { ascending: true })
-      .order("id", { ascending: true }),
-  );
-
-  return rows.map((work) => ({
-    ...work,
-    composer: normalizeComposerLink(work.composers),
-  }));
+export function removeLocalCatalog() {
+  return clearLocal();
 }

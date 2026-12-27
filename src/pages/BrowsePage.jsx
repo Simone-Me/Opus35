@@ -1,7 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import IconStreamlineUltimateArrowThickRightBottomCorner3 from "~icons/streamline-ultimate/arrow-thick-right-bottom-corner-3";
-import { getComposerCatalog } from "../services/catalogService";
+import IconDownload from "~icons/streamline-ultimate/download-bottom";
+import CatalogDownload from "../components/CatalogDownload";
+import {
+  getComposerCatalog,
+  getComposerWithWorks,
+  getDownloadedComposerIds,
+} from "../services/catalogService";
 
 function LoadingCatalog() {
   return (
@@ -24,6 +30,9 @@ function BrowsePage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
 
+  const [downloadedIds, setDownloadedIds] = useState(() => new Set());
+  const [downloadingId, setDownloadingId] = useState(null);
+
   const trimmedQuery = query.trim();
 
   useEffect(() => {
@@ -42,6 +51,30 @@ function BrowsePage() {
 
     loadCatalog();
   }, []);
+
+  const refreshDownloaded = useCallback(async () => {
+    setDownloadedIds(new Set(await getDownloadedComposerIds()));
+  }, []);
+
+  useEffect(() => {
+    getDownloadedComposerIds()
+      .then((ids) => setDownloadedIds(new Set(ids)))
+      .catch((readError) => setError(readError.message));
+  }, []);
+
+  async function handleDownload(composer) {
+    setDownloadingId(composer.id);
+    setError("");
+
+    try {
+      await getComposerWithWorks(composer.id, { force: true });
+      await refreshDownloaded();
+    } catch (downloadError) {
+      setError(downloadError.message);
+    } finally {
+      setDownloadingId(null);
+    }
+  }
 
   const availableEpochs = useMemo(() => {
     const values = new Set();
@@ -63,7 +96,9 @@ function BrowsePage() {
         epochFilter === "all" || composer.epoch === epochFilter;
       const matchesSearch =
         !normalizedQuery ||
-        (composer.name || "").toLowerCase().includes(normalizedQuery);
+        `${composer.name || ""} ${composer.complete_name || ""}`
+          .toLowerCase()
+          .includes(normalizedQuery);
 
       return matchesEpoch && matchesSearch;
     });
@@ -110,6 +145,12 @@ function BrowsePage() {
         ))}
       </div>
 
+      <CatalogDownload
+        downloadedCount={downloadedIds.size}
+        totalCount={catalog.length}
+        onChange={refreshDownloaded}
+      />
+
       <p className="text-muted">{filteredCatalog.length} composers found.</p>
 
       {isLoading ? (
@@ -125,10 +166,27 @@ function BrowsePage() {
                 <h2 className="composer-title">{composer.name}</h2>
                 <p className="composer-meta">
                   {composer.epoch || "Unknown period"}
+                  {downloadedIds.has(composer.id) && " · on this device"}
                 </p>
               </div>
 
               <div className="composer-card-actions">
+                {!downloadedIds.has(composer.id) && (
+                  <button
+                    type="button"
+                    className="btn"
+                    aria-label={`Download all works by ${composer.name}`}
+                    title="Download all works on this device"
+                    disabled={downloadingId !== null}
+                    onClick={() => handleDownload(composer)}
+                  >
+                    {downloadingId === composer.id ? (
+                      "..."
+                    ) : (
+                      <IconDownload aria-hidden="true" height="18" width="18" />
+                    )}
+                  </button>
+                )}
                 <Link
                   aria-label={`Open ${composer.name} page`}
                   className="btn"

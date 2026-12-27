@@ -48,7 +48,7 @@ function NotificationBell({
     };
   }, [isOpen, hasUnseenAnswers, onRefresh]);
 
-  async function handleRespond(invitation, accept, replace) {
+  async function handleRespond(invitation, accept) {
     setBusyId(invitation.id);
     setError("");
 
@@ -56,7 +56,6 @@ function NotificationBell({
       await respondToInvitation({
         invitationId: invitation.id,
         accept,
-        replace,
       });
 
       if (accept) {
@@ -104,10 +103,6 @@ function NotificationBell({
 
           <ul className="notification-list">
             {pending.map((item) => {
-              const hasConflict =
-                item.my_concert_date &&
-                item.my_concert_date !== item.concert_date;
-
               return (
                 <li className="notification-item is-new" key={item.id}>
                   <p>
@@ -116,29 +111,20 @@ function NotificationBell({
                     together. Add it to your journal?
                   </p>
                   <p className="text-muted">{describeConcert(item.details)}</p>
-                  {hasConflict && (
-                    <p className="notification-warning">
-                      You already logged this work on {item.my_concert_date}.
-                      Your journal holds one concert per work, so accepting
-                      replaces that entry and its comment.
-                    </p>
-                  )}
                   <div className="notification-actions">
                     <button
                       type="button"
                       className="btn btn-small btn-primary"
                       disabled={busyId !== null}
-                      onClick={() =>
-                        handleRespond(item, true, Boolean(hasConflict))
-                      }
+                      onClick={() => handleRespond(item, true)}
                     >
-                      {hasConflict ? "Replace and accept" : "Accept"}
+                      Accept
                     </button>
                     <button
                       type="button"
                       className="btn btn-small"
                       disabled={busyId !== null}
-                      onClick={() => handleRespond(item, false, false)}
+                      onClick={() => handleRespond(item, false)}
                     >
                       Decline
                     </button>

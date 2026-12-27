@@ -89,6 +89,32 @@ as $$
     and e.value not in ('""'::jsonb, '[]'::jsonb, 'null'::jsonb);
 $$;
 
+-- details.heard is a list of concerts. Older entries hold a single object.
+create or replace function public.concert_list(p_details jsonb)
+returns jsonb
+language sql
+immutable
+set search_path = public
+as $$
+  select case jsonb_typeof(p_details -> 'heard')
+    when 'array' then p_details -> 'heard'
+    when 'object' then jsonb_build_array(p_details -> 'heard')
+    else '[]'::jsonb
+  end;
+$$;
+
+create or replace function public.concert_on(p_details jsonb, p_date text)
+returns jsonb
+language sql
+immutable
+set search_path = public
+as $$
+  select c
+  from jsonb_array_elements(public.concert_list(p_details)) c
+  where c ->> 'date' = p_date
+  limit 1;
+$$;
+
 create or replace function public.is_username_available(p_username text)
 returns boolean
 language sql
@@ -127,7 +153,11 @@ begin
 end;
 $$;
 
-create or replace function public.invite_to_concert(p_work_id uuid, p_recipient_id uuid)
+create or replace function public.invite_to_concert(
+  p_work_id uuid,
+  p_recipient_id uuid,
+  p_concert_date date
+)
 returns uuid
 language plpgsql
 security definer
@@ -136,7 +166,6 @@ as $$
 declare
   v_user uuid := auth.uid();
   v_heard jsonb;
-  v_date date;
   v_existing public.concert_invitations;
   v_id uuid;
 begin
@@ -156,15 +185,13 @@ begin
     raise exception 'This user was not found.';
   end if;
 
-  select details -> 'heard' into v_heard
+  select public.concert_on(details, to_char(p_concert_date, 'YYYY-MM-DD')) into v_heard
   from public.user_logs
   where user_id = v_user and work_id = p_work_id and 'heard' = any(categories);
 
-  if coalesce(v_heard ->> 'date', '') = '' then
-    raise exception 'Add the concert date before inviting someone.';
+  if v_heard is null then
+    raise exception 'Add this concert, with its date, to your journal first.';
   end if;
-
-  v_date := (v_heard ->> 'date')::date;
 
   if (
     select count(*) from public.concert_invitations
@@ -178,7 +205,7 @@ begin
   where least(sender_id, recipient_id) = least(v_user, p_recipient_id)
     and greatest(sender_id, recipient_id) = greatest(v_user, p_recipient_id)
     and work_id = p_work_id
-    and concert_date = v_date
+    and concert_date = p_concert_date
   for update;
 
   if found then
@@ -195,7 +222,7 @@ begin
   end if;
 
   insert into public.concert_invitations (sender_id, recipient_id, work_id, concert_date, details)
-  values (v_user, p_recipient_id, p_work_id, v_date, public.shareable_concert_details(v_heard))
+  values (v_user, p_recipient_id, p_work_id, p_concert_date, public.shareable_concert_details(v_heard))
   returning id into v_id;
 
   return v_id;
@@ -215,7 +242,6 @@ returns table (
   details jsonb,
   other_user_id uuid,
   other_username text,
-  my_concert_date text,
   created_at timestamptz,
   responded_at timestamptz
 )
@@ -236,7 +262,6 @@ as $$
     i.details,
     p.id,
     p.username,
-    nullif(l.details -> 'heard' ->> 'date', ''),
     i.created_at,
     i.responded_at
   from public.concert_invitations i
@@ -244,18 +269,11 @@ as $$
   join public.composers c on c.id = w.composer_id
   join public.profiles p
     on p.id = case when i.sender_id = auth.uid() then i.recipient_id else i.sender_id end
-  left join public.user_logs l on l.user_id = auth.uid() and l.work_id = i.work_id
   where auth.uid() in (i.sender_id, i.recipient_id)
   order by i.created_at desc;
 $$;
 
--- p_replace must be true when the recipient already logged the same work on
--- another date, because the journal holds one concert per work.
-create or replace function public.respond_to_invitation(
-  p_invitation_id uuid,
-  p_accept boolean,
-  p_replace boolean default false
-)
+create or replace function public.respond_to_invitation(p_invitation_id uuid, p_accept boolean)
 returns void
 language plpgsql
 security definer
@@ -265,7 +283,8 @@ declare
   v_user uuid := auth.uid();
   v_invitation public.concert_invitations;
   v_log public.user_logs;
-  v_mine jsonb;
+  v_date text;
+  v_concerts jsonb;
 begin
   select * into v_invitation
   from public.concert_invitations
@@ -277,40 +296,39 @@ begin
   end if;
 
   if p_accept then
+    v_date := to_char(v_invitation.concert_date, 'YYYY-MM-DD');
+
+    insert into public.user_logs (user_id, work_id)
+    values (v_user, v_invitation.work_id)
+    on conflict (user_id, work_id) do nothing;
+
     select * into v_log
     from public.user_logs
     where user_id = v_user and work_id = v_invitation.work_id
     for update;
 
-    if not found then
-      insert into public.user_logs (user_id, work_id, categories, details)
-      values (
-        v_user,
-        v_invitation.work_id,
-        array['heard'],
-        jsonb_build_object('heard', v_invitation.details)
-      );
+    if public.concert_on(v_log.details, v_date) is null then
+      v_concerts := public.concert_list(v_log.details)
+        || jsonb_build_array(v_invitation.details || jsonb_build_object('id', gen_random_uuid()));
     else
-      v_mine := coalesce(v_log.details -> 'heard', '{}'::jsonb);
-
-      if coalesce(v_mine ->> 'date', '') not in ('', v_invitation.details ->> 'date') then
-        if not p_replace then
-          raise exception 'You already logged this work on %.', v_mine ->> 'date';
-        end if;
-        v_mine := v_invitation.details;
-      else
-        -- Same concert: keep what the user wrote, fill in what is missing.
-        v_mine := v_mine || v_invitation.details || public.shareable_concert_details(v_mine);
-      end if;
-
-      update public.user_logs
-      set categories = case
-            when 'heard' = any(categories) then categories
-            else array_append(categories, 'heard')
-          end,
-          details = jsonb_set(details, '{heard}', v_mine)
-      where id = v_log.id;
+      -- Already logged: keep what the user wrote, fill in what is missing.
+      select jsonb_agg(
+        case when c ->> 'date' = v_date
+          then c || v_invitation.details || public.shareable_concert_details(c)
+          else c
+        end order by position
+      )
+      into v_concerts
+      from jsonb_array_elements(public.concert_list(v_log.details)) with ordinality as t(c, position);
     end if;
+
+    update public.user_logs
+    set categories = case
+          when 'heard' = any(categories) then categories
+          else array_append(categories, 'heard')
+        end,
+        details = details || jsonb_build_object('heard', v_concerts)
+    where id = v_log.id;
   end if;
 
   update public.concert_invitations
@@ -356,21 +374,21 @@ security definer
 set search_path = public
 as $$
 declare
-  v_old_date text := old.details -> 'heard' ->> 'date';
+  v_details jsonb := '{}'::jsonb;
 begin
-  if tg_op = 'UPDATE'
-    and 'heard' = any(new.categories)
-    and new.details -> 'heard' ->> 'date' = v_old_date
-  then
-    update public.concert_invitations
-    set details = public.shareable_concert_details(new.details -> 'heard')
-    where sender_id = new.user_id and work_id = new.work_id and status = 'pending'
-      and to_char(concert_date, 'YYYY-MM-DD') = v_old_date;
-  else
-    delete from public.concert_invitations
-    where sender_id = old.user_id and work_id = old.work_id and status = 'pending'
-      and to_char(concert_date, 'YYYY-MM-DD') = v_old_date;
+  if tg_op = 'UPDATE' and 'heard' = any(new.categories) then
+    v_details := new.details;
   end if;
+
+  delete from public.concert_invitations
+  where sender_id = old.user_id and work_id = old.work_id and status = 'pending'
+    and public.concert_on(v_details, to_char(concert_date, 'YYYY-MM-DD')) is null;
+
+  update public.concert_invitations
+  set details = public.shareable_concert_details(
+    public.concert_on(v_details, to_char(concert_date, 'YYYY-MM-DD'))
+  )
+  where sender_id = old.user_id and work_id = old.work_id and status = 'pending';
 
   return null;
 end;
@@ -384,18 +402,20 @@ execute procedure public.sync_pending_invitations();
 
 -- Supabase lets anon call new functions by default: allow only what is needed.
 revoke execute on function public.shareable_concert_details(jsonb) from public, anon, authenticated;
+revoke execute on function public.concert_list(jsonb) from public, anon, authenticated;
+revoke execute on function public.concert_on(jsonb, text) from public, anon, authenticated;
 revoke execute on function public.sync_pending_invitations() from public, anon, authenticated;
 revoke execute on function public.search_users(text) from public, anon;
-revoke execute on function public.invite_to_concert(uuid, uuid) from public, anon;
+revoke execute on function public.invite_to_concert(uuid, uuid, date) from public, anon;
 revoke execute on function public.get_my_invitations() from public, anon;
-revoke execute on function public.respond_to_invitation(uuid, boolean, boolean) from public, anon;
+revoke execute on function public.respond_to_invitation(uuid, boolean) from public, anon;
 revoke execute on function public.mark_invitation_answers_seen() from public, anon;
 revoke execute on function public.remove_invitation(uuid) from public, anon;
 
 grant execute on function public.is_username_available(text) to anon, authenticated;
 grant execute on function public.search_users(text) to authenticated;
-grant execute on function public.invite_to_concert(uuid, uuid) to authenticated;
+grant execute on function public.invite_to_concert(uuid, uuid, date) to authenticated;
 grant execute on function public.get_my_invitations() to authenticated;
-grant execute on function public.respond_to_invitation(uuid, boolean, boolean) to authenticated;
+grant execute on function public.respond_to_invitation(uuid, boolean) to authenticated;
 grant execute on function public.mark_invitation_answers_seen() to authenticated;
 grant execute on function public.remove_invitation(uuid) to authenticated;

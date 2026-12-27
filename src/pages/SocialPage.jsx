@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import UserSearch from "../components/UserSearch";
+import { getConcerts } from "../lib/concerts";
 import { hasSupabaseCredentials } from "../lib/supabaseClient";
 import { isValidUsername, USERNAME_HINT } from "../lib/username";
 import { getUserLogs } from "../services/logService";
@@ -73,7 +74,7 @@ function SocialPage() {
   const { username, invitations, isLoaded, refresh } = social;
   const [concerts, setConcerts] = useState([]);
   const [selectedUser, setSelectedUser] = useState(null);
-  const [selectedWorkId, setSelectedWorkId] = useState("");
+  const [selectedKey, setSelectedKey] = useState("");
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -87,15 +88,15 @@ function SocialPage() {
       .then((logs) =>
         setConcerts(
           logs
-            .filter(
-              (log) =>
-                log.categories?.includes("heard") && log.details?.heard?.date,
+            .flatMap((log) =>
+              getConcerts(log).map((concert) => ({
+                key: `${log.work_id}|${concert.date}`,
+                workId: log.work_id,
+                title: log.works?.title || "Untitled work",
+                date: concert.date,
+              })),
             )
-            .map((log) => ({
-              workId: log.work_id,
-              title: log.works?.title || "Untitled work",
-              date: log.details.heard.date,
-            }))
+            .filter((concert) => concert.date)
             .sort((left, right) => right.date.localeCompare(left.date)),
         ),
       )
@@ -135,10 +136,17 @@ function SocialPage() {
   async function handleInvite(event) {
     event.preventDefault();
 
+    const concert = concerts.find((item) => item.key === selectedKey);
+
+    if (!concert) {
+      return;
+    }
+
     const isSent = await runAction(
       () =>
         inviteToConcert({
-          workId: selectedWorkId,
+          workId: concert.workId,
+          concertDate: concert.date,
           recipientId: selectedUser.id,
         }),
       `Request sent to @${selectedUser.username}.`,
@@ -146,7 +154,7 @@ function SocialPage() {
 
     if (isSent) {
       setSelectedUser(null);
-      setSelectedWorkId("");
+      setSelectedKey("");
     }
   }
 
@@ -223,12 +231,12 @@ function SocialPage() {
                 <select
                   className="select"
                   required
-                  value={selectedWorkId}
-                  onChange={(event) => setSelectedWorkId(event.target.value)}
+                  value={selectedKey}
+                  onChange={(event) => setSelectedKey(event.target.value)}
                 >
                   <option value="">Choose a concert</option>
                   {concerts.map((concert) => (
-                    <option key={concert.workId} value={concert.workId}>
+                    <option key={concert.key} value={concert.key}>
                       {concert.date} · {concert.title}
                     </option>
                   ))}
@@ -244,7 +252,7 @@ function SocialPage() {
                 <button
                   className="btn btn-small btn-primary"
                   type="submit"
-                  disabled={isBusy || !selectedWorkId}
+                  disabled={isBusy || !selectedKey}
                 >
                   Send request
                 </button>
