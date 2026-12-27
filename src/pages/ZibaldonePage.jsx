@@ -1,7 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import IconStreamlineUltimateInformationCircleBold from "~icons/streamline-ultimate/information-circle-bold";
-import { getWorksIndex } from "../services/catalogService";
+import CatalogDownload from "../components/CatalogDownload";
+import {
+  getComposerCatalog,
+  getDownloadedComposerIds,
+  getLocalWorksIndex,
+} from "../services/catalogService";
 import {
   generateDailyRecommendation,
   getDailyRecommendation,
@@ -12,6 +17,7 @@ const SORTABLE_COLUMNS = {
   composer: "composer",
   epoch: "epoch",
   genre: "genre",
+  year: "publication_year",
 };
 
 function normalizeValue(value) {
@@ -21,6 +27,8 @@ function normalizeValue(value) {
 function ZibaldonePage() {
   const { user } = useOutletContext();
   const [works, setWorks] = useState([]);
+  const [downloadedCount, setDownloadedCount] = useState(0);
+  const [composerCount, setComposerCount] = useState(0);
   const [query, setQuery] = useState("");
   const [epochFilter, setEpochFilter] = useState("all");
   const [genreFilter, setGenreFilter] = useState("all");
@@ -35,13 +43,18 @@ function ZibaldonePage() {
   const [dailyRecommendation, setDailyRecommendation] = useState(null);
   const [error, setError] = useState("");
 
+  const loadLocalWorks = useCallback(async () => {
+    setWorks(await getLocalWorksIndex());
+    setDownloadedCount((await getDownloadedComposerIds()).length);
+  }, []);
+
   useEffect(() => {
     async function loadIndex() {
       try {
         setIsLoading(true);
         setError("");
-        const data = await getWorksIndex();
-        setWorks(data);
+        await loadLocalWorks();
+        setComposerCount((await getComposerCatalog()).length);
       } catch (loadError) {
         setError(loadError.message);
       } finally {
@@ -50,7 +63,7 @@ function ZibaldonePage() {
     }
 
     loadIndex();
-  }, []);
+  }, [loadLocalWorks]);
 
   useEffect(() => {
     async function loadDailyRecommendation() {
@@ -92,7 +105,6 @@ function ZibaldonePage() {
     try {
       const { recommendation } = await generateDailyRecommendation({
         userId: user.id,
-        works,
       });
 
       setDailyRecommendation(recommendation);
@@ -144,6 +156,19 @@ function ZibaldonePage() {
     });
 
     const sorted = [...filtered].sort((left, right) => {
+      // Works without a date always go last, in both directions.
+      if (sortBy === SORTABLE_COLUMNS.year) {
+        if (!left.publication_year || !right.publication_year) {
+          return (
+            Number(!left.publication_year) - Number(!right.publication_year)
+          );
+        }
+
+        return sortDirection === "asc"
+          ? left.publication_year - right.publication_year
+          : right.publication_year - left.publication_year;
+      }
+
       const leftValue =
         sortBy === SORTABLE_COLUMNS.composer
           ? normalizeValue(left.composer?.name)
@@ -204,7 +229,7 @@ function ZibaldonePage() {
         <div>
           <h1>Zibaldone</h1>
           <p className="text-muted">
-            Flat index of all pieces with sorting, filters, and pagination.
+            Flat index of the works saved on this device.
           </p>
         </div>
 
@@ -213,9 +238,7 @@ function ZibaldonePage() {
             className="btn"
             type="button"
             onClick={handleGenerateRecommendation}
-            disabled={
-              isGeneratingRecommendation || isLoading || works.length === 0
-            }
+            disabled={isGeneratingRecommendation}
           >
             {isGeneratingRecommendation
               ? "Generating..."
@@ -254,6 +277,12 @@ function ZibaldonePage() {
       ) : (
         <p className="text-muted">No recommendation generated today yet.</p>
       )}
+
+      <CatalogDownload
+        downloadedCount={downloadedCount}
+        totalCount={composerCount}
+        onChange={loadLocalWorks}
+      />
 
       <div className="zibaldone-toolbar">
         <input
@@ -348,6 +377,14 @@ function ZibaldonePage() {
                     {sortLabel(SORTABLE_COLUMNS.genre, "Genre")}
                   </button>
                 </th>
+                <th>
+                  <button
+                    className="table-sort-btn"
+                    onClick={() => toggleSort(SORTABLE_COLUMNS.year)}
+                  >
+                    {sortLabel(SORTABLE_COLUMNS.year, "Date")}
+                  </button>
+                </th>
                 <th>Composer page</th>
               </tr>
             </thead>
@@ -358,6 +395,7 @@ function ZibaldonePage() {
                   <td>{work.composer?.name || "Unknown composer"}</td>
                   <td>{work.composer?.epoch || "Unknown"}</td>
                   <td>{work.genre || "Unknown"}</td>
+                  <td>{work.publication_year || "TBD"}</td>
                   <td>
                     {work.composer?.id ? (
                       <Link
@@ -375,8 +413,10 @@ function ZibaldonePage() {
 
               {pagedWorks.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="text-muted">
-                    No works match the current filters.
+                  <td colSpan={6} className="text-muted">
+                    {works.length === 0
+                      ? "No works on this device yet. Download everything above, or only the composers you like from the Composers page."
+                      : "No works match the current filters."}
                   </td>
                 </tr>
               )}

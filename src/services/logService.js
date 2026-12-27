@@ -1,3 +1,4 @@
+import { createConcertId, getConcerts } from "../lib/concerts";
 import { hasSupabaseCredentials, supabase } from "../lib/supabaseClient";
 
 export async function getUserLogs(userId) {
@@ -152,4 +153,43 @@ export async function toggleUserLogCategory({ userId, workId, category }) {
 
   await upsertUserLogCategory({ userId, workId, category });
   return { active: true };
+}
+
+async function writeConcerts({ userId, workId, concerts }) {
+  if (concerts.length === 0) {
+    await removeUserLogCategory({ userId, workId, category: "heard" });
+    return;
+  }
+
+  await upsertUserLogCategory({
+    userId,
+    workId,
+    category: "heard",
+    details: concerts,
+  });
+}
+
+// Adds a concert, or replaces the one with the same id.
+export async function saveConcert({ userId, workId, concert }) {
+  const id = concert.id || createConcertId();
+  const existing = getConcerts(await getSingleLog(userId, workId));
+
+  await writeConcerts({
+    userId,
+    workId,
+    concerts: [
+      ...existing.filter((item) => item.id !== id),
+      { ...concert, id },
+    ],
+  });
+}
+
+export async function removeConcert({ userId, workId, concertId }) {
+  const existing = getConcerts(await getSingleLog(userId, workId));
+
+  await writeConcerts({
+    userId,
+    workId,
+    concerts: existing.filter((item) => item.id !== concertId),
+  });
 }

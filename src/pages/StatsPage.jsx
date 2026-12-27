@@ -10,6 +10,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { getConcerts } from "../lib/concerts";
 import { getUserLogs } from "../services/logService";
 
 const EPOCH_SERIES = [
@@ -104,7 +105,7 @@ function toEpochBucket(epoch) {
 }
 
 function getHeardYear(log) {
-  const dateFromDetails = log.details?.heard?.date;
+  const dateFromDetails = log.concert.date;
   const baseDate = dateFromDetails || log.created_at;
 
   if (!baseDate) {
@@ -211,7 +212,10 @@ function StatsPage() {
   }, [user?.id]);
 
   const heardLogs = useMemo(
-    () => logs.filter((log) => (log.categories || []).includes("heard")),
+    () =>
+      logs.flatMap((log) =>
+        getConcerts(log).map((concert) => ({ ...log, concert })),
+      ),
     [logs],
   );
 

@@ -1,6 +1,12 @@
 import { useMemo, useState } from "react";
 import { useOutletContext, useSearchParams } from "react-router-dom";
 import { hasSupabaseCredentials, supabase } from "../lib/supabaseClient";
+import {
+  isValidUsername,
+  normalizeUsername,
+  USERNAME_HINT,
+} from "../lib/username";
+import { isUsernameAvailable } from "../services/socialService";
 
 const PASSWORD_MIN_LENGTH = 12;
 const SPECIAL_CHARACTER_REGEX = /[^A-Za-z0-9]/;
@@ -97,6 +103,7 @@ function AuthPage() {
 
   const [mode, setMode] = useState(() => getInitialMode(searchParams));
   const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -142,29 +149,73 @@ function AuthPage() {
     setMessage("Signed in.");
   }
 
+  function getPasswordError() {
+    if (!passwordPolicy.minLengthOk) {
+      return `Password must be at least ${PASSWORD_MIN_LENGTH} characters.`;
+    }
+
+    if (!passwordPolicy.specialCharacterOk) {
+      return "Password must contain at least one special character.";
+    }
+
+    return passwordPolicy.confirmOk ? "" : "Passwords do not match.";
+  }
+
+  async function handleUpdatePassword(event) {
+    event.preventDefault();
+    setMessage("");
+
+    const passwordError = getPasswordError();
+    setError(passwordError);
+
+    if (passwordError) {
+      return;
+    }
+
+    const { error: updateError } = await supabase.auth.updateUser({ password });
+
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
+
+    setPassword("");
+    setConfirmPassword("");
+    setMessage("Password updated.");
+    setSearchParams({});
+  }
+
   async function handleSignUp(event) {
     event.preventDefault();
     setError("");
     setMessage("");
 
-    if (!passwordPolicy.minLengthOk) {
-      setError(`Password must be at least ${PASSWORD_MIN_LENGTH} characters.`);
+    if (!isValidUsername(username)) {
+      setError(`Username: ${USERNAME_HINT}`);
       return;
     }
 
-    if (!passwordPolicy.specialCharacterOk) {
-      setError("Password must contain at least one special character.");
+    const passwordError = getPasswordError();
+
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
 
-    if (!passwordPolicy.confirmOk) {
-      setError("Passwords do not match.");
-      return;
+    try {
+      if (!(await isUsernameAvailable(username))) {
+        setError("This username is already taken.");
+        return;
+      }
+    } catch (availabilityError) {
+      // Not blocking: a taken name is ignored and can be chosen again later.
+      console.warn("Username check unavailable", availabilityError);
     }
 
     const { error: signUpError } = await supabase.auth.signUp({
       email,
       password,
+      options: { data: { username: normalizeUsername(username) } },
     });
 
     if (signUpError) {
@@ -186,8 +237,10 @@ function AuthPage() {
     setError("");
     setMessage("");
 
-    const { error: resetError } =
-      await supabase.auth.resetPasswordForEmail(email);
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(
+      email,
+      { redirectTo: `${window.location.origin}/auth?mode=recovery` },
+    );
 
     if (resetError) {
       if (isEmailRateLimitError(resetError)) {
@@ -215,6 +268,72 @@ function AuthPage() {
     setMessage("Signed out.");
   }
 
+  const passwordField = (
+    <label className="form-field">
+      <span>Password</span>
+      <div className="password-input-row">
+        <input
+          className="input"
+          type={showPassword ? "text" : "password"}
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          required
+        />
+        <button
+          className="btn btn-small"
+          type="button"
+          onClick={() => setShowPassword((previous) => !previous)}
+        >
+          {showPassword ? "Hide" : "Show"}
+        </button>
+      </div>
+    </label>
+  );
+
+  const confirmPasswordFields = (
+    <>
+      <label className="form-field">
+        <span>Confirm password</span>
+        <div className="password-input-row">
+          <input
+            className="input"
+            type={showConfirmPassword ? "text" : "password"}
+            value={confirmPassword}
+            onChange={(event) =>
+              setConfirmPassword(event.target.value)
+            }
+            required
+          />
+          <button
+            className="btn btn-small"
+            type="button"
+            onClick={() =>
+              setShowConfirmPassword((previous) => !previous)
+            }
+          >
+            {showConfirmPassword ? "Hide" : "Show"}
+          </button>
+        </div>
+      </label>
+
+      <div className="auth-requirements text-muted">
+        <div>
+          {passwordPolicy.minLengthOk ? "✓" : "•"} Minimum 12
+          characters
+        </div>
+        <div>
+          {passwordPolicy.specialCharacterOk ? "✓" : "•"} At least one
+          special character
+        </div>
+        <div>
+          {passwordPolicy.confirmOk ? "✓" : "•"} Passwords match
+        </div>
+      </div>
+    </>
+  );
+
+  const isRecovery = searchParams.get("mode") === "recovery";
+
   return (
     <main className="page">
       <h1>Auth</h1>
@@ -235,6 +354,20 @@ function AuthPage() {
               Sign out
             </button>
           </div>
+
+          {isRecovery && (
+            <form
+              className="form-grid auth-form recovery-form"
+              onSubmit={handleUpdatePassword}
+            >
+              <h2>Choose a new password</h2>
+              {passwordField}
+              {confirmPasswordFields}
+              <button className="btn btn-primary" type="submit">
+                Update password
+              </button>
+            </form>
+          )}
         </div>
       ) : (
         <>
@@ -268,67 +401,27 @@ function AuthPage() {
               />
             </label>
 
-            <label className="form-field">
-              <span>Password</span>
-              <div className="password-input-row">
+            {mode === "signup" && (
+              <label className="form-field">
+                <span>Username</span>
                 <input
                   className="input"
-                  type={showPassword ? "text" : "password"}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  maxLength={20}
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
                   required
                 />
-                <button
-                  className="btn btn-small"
-                  type="button"
-                  onClick={() => setShowPassword((previous) => !previous)}
-                >
-                  {showPassword ? "Hide" : "Show"}
-                </button>
-              </div>
-            </label>
-
-            {mode === "signup" && (
-              <>
-                <label className="form-field">
-                  <span>Confirm password</span>
-                  <div className="password-input-row">
-                    <input
-                      className="input"
-                      type={showConfirmPassword ? "text" : "password"}
-                      value={confirmPassword}
-                      onChange={(event) =>
-                        setConfirmPassword(event.target.value)
-                      }
-                      required
-                    />
-                    <button
-                      className="btn btn-small"
-                      type="button"
-                      onClick={() =>
-                        setShowConfirmPassword((previous) => !previous)
-                      }
-                    >
-                      {showConfirmPassword ? "Hide" : "Show"}
-                    </button>
-                  </div>
-                </label>
-
-                <div className="auth-requirements text-muted">
-                  <div>
-                    {passwordPolicy.minLengthOk ? "✓" : "•"} Minimum 12
-                    characters
-                  </div>
-                  <div>
-                    {passwordPolicy.specialCharacterOk ? "✓" : "•"} At least one
-                    special character
-                  </div>
-                  <div>
-                    {passwordPolicy.confirmOk ? "✓" : "•"} Passwords match
-                  </div>
-                </div>
-              </>
+                <span className="text-muted">
+                  Public name. {USERNAME_HINT}
+                </span>
+              </label>
             )}
+
+            {passwordField}
+
+            {mode === "signup" && confirmPasswordFields}
 
             <div className="table-actions auth-actions">
               <button

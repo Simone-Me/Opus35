@@ -2,17 +2,24 @@ import { format } from "date-fns";
 import { useEffect, useMemo, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import CategoryModal from "../components/CategoryModal";
-import { DETAILED_CATEGORIES, PROFILE_TABS } from "../lib/categories";
+import {
+  CATEGORIES,
+  DETAILED_CATEGORIES,
+  PROFILE_TABS,
+} from "../lib/categories";
+import { getConcertCompanions } from "../lib/companions";
+import { getConcerts } from "../lib/concerts";
 import {
   getUserLogs,
+  removeConcert,
   removeUserLogCategory,
-  upsertUserLogCategory,
 } from "../services/logService";
 import {
   deleteProfileNote,
   getProfileNotes,
   insertProfileNote,
 } from "../services/noteService";
+import { saveCategoryWithInvites } from "../services/socialService";
 
 const NOTE_MAX_LENGTH = 500;
 
@@ -27,7 +34,7 @@ function getComposerName(work) {
 }
 
 function ProfilePage() {
-  const { user } = useOutletContext();
+  const { user, social, journalVersion } = useOutletContext();
   const [logs, setLogs] = useState([]);
   const [notes, setNotes] = useState([]);
   const [noteDraft, setNoteDraft] = useState("");
@@ -72,7 +79,7 @@ function ProfilePage() {
     }
 
     loadLogs();
-  }, [user?.id]);
+  }, [user?.id, journalVersion]);
 
   const rows = useMemo(() => {
     if (activeTab === "notes") {
@@ -89,15 +96,23 @@ function ProfilePage() {
           : categories.filter((category) => category === activeTab);
 
       scopedCategories.forEach((category) => {
-        expandedRows.push({
-          id: `${log.id}:${category}`,
-          logId: log.id,
-          workId: log.work_id,
-          category,
-          details: log.details?.[category] || {},
-          createdAt: log.created_at,
-          updatedAt: log.updated_at,
-          work: log.works,
+        // One row per concert, one row for every other category.
+        const entries =
+          category === "heard"
+            ? getConcerts(log)
+            : [log.details?.[category] || {}];
+
+        entries.forEach((details, index) => {
+          expandedRows.push({
+            id: `${log.id}:${category}:${details.id || index}`,
+            logId: log.id,
+            workId: log.work_id,
+            category,
+            details,
+            createdAt: log.created_at,
+            updatedAt: log.updated_at,
+            work: log.works,
+          });
         });
       });
     });
@@ -133,28 +148,39 @@ function ProfilePage() {
     }
 
     try {
-      await removeUserLogCategory({
-        userId: user.id,
-        workId: row.workId,
-        category: row.category,
-      });
+      if (row.category === "heard") {
+        await removeConcert({
+          userId: user.id,
+          workId: row.workId,
+          concertId: row.details.id,
+        });
+      } else {
+        await removeUserLogCategory({
+          userId: user.id,
+          workId: row.workId,
+          category: row.category,
+        });
+      }
       await refreshLogs();
     } catch (deleteError) {
       setError(deleteError.message);
     }
   }
 
-  async function handleEditSave(values) {
+  async function handleEditSave(values, invitees) {
     if (!user?.id || !modalState.workId || !modalState.category) {
       return;
     }
 
+    setError("");
+
     try {
-      await upsertUserLogCategory({
+      const inviteError = await saveCategoryWithInvites({
         userId: user.id,
         workId: modalState.workId,
         category: modalState.category,
         details: values,
+        invitees,
       });
       setModalState({
         isOpen: false,
@@ -163,7 +189,8 @@ function ProfilePage() {
         workTitle: "",
         initialValues: {},
       });
-      await refreshLogs();
+      setError(inviteError);
+      await Promise.all([refreshLogs(), social.refresh()]);
     } catch (saveError) {
       setError(saveError.message);
     }
@@ -227,13 +254,34 @@ function ProfilePage() {
     }
 
     const details = row.details || {};
-    const values = Object.values(details).filter(Boolean);
+    // Only plain text fields: "vocals" is a list and has its own editor.
+    const values = Object.entries(details)
+      .filter(
+        ([key, value]) => key !== "id" && typeof value === "string" && value,
+      )
+      .map(([, value]) => value)
+      .slice(0, 3);
+
+    if (row.category === "heard") {
+      const companions = getConcertCompanions(
+        social.invitations,
+        row.workId,
+        details.date,
+      ).map(
+        (item) =>
+          `@${item.other_username}${item.status === "pending" ? " (waiting)" : ""}`,
+      );
+
+      if (companions.length > 0) {
+        values.push(`with ${companions.join(", ")}`);
+      }
+    }
 
     if (values.length === 0) {
       return "No details yet";
     }
 
-    return values.slice(0, 3).join(" · ");
+    return values.join(" · ");
   }
 
   if (!user) {
@@ -355,7 +403,7 @@ function ProfilePage() {
               <tr key={row.id}>
                 <td>{row.work?.title || "Untitled work"}</td>
                 <td>{getComposerName(row.work)}</td>
-                <td>{row.category}</td>
+                <td>{CATEGORIES[row.category]?.label || row.category}</td>
                 <td>{getDetailsPreview(row)}</td>
                 <td>{format(new Date(row.updatedAt), "yyyy-MM-dd")}</td>
                 <td>
@@ -402,6 +450,9 @@ function ProfilePage() {
       <CategoryModal
         isOpen={modalState.isOpen}
         category={modalState.category}
+        workId={modalState.workId}
+        invitations={social.invitations}
+        hasUsername={Boolean(social.username)}
         workTitle={modalState.workTitle}
         initialValues={modalState.initialValues}
         onClose={() =>

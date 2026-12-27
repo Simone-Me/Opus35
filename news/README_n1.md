@@ -234,3 +234,14 @@
   - `.github/workflows/keepalive.yml`: nightly ping (02:00 UTC) to the Supabase REST endpoint to prevent the Free-tier project from pausing after a week of inactivity
   - `.github/workflows/backup.yml`: weekly (Sunday 03:11 UTC) `pg_dump` of the database via the Supabase connection pooler, uploaded as a 30-day-retention workflow artifact (Supabase Free keeps no backups of its own)
 - Documented required repo-level Variables (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) and Secrets (`SUPABASE_DB_URL`) for these workflows in `README.md`
+
+## update_n22 (2026-12-27)
+
+- Social: unique usernames, user search, `/social` page, concert requests with a notification bell, companions shown in the journal. Why: log concerts attended together, only with the other person's consent.
+- Mobile: one-line header with burger menu on scroll; the note icon now covers the work text so all actions fit.
+- Dates: years from Wikipedia and Wikidata, cross-checked, in `data/work-dates.json`; removal of false years (e.g. `BWV.1052` read as year 1052), date column in Zibaldone.
+- Security: weekly backup is encrypted (new secret `BACKUP_PASSPHRASE`); `.env` files are ignored by git.
+- Fixes: password reset now has a new-password form; composers with more than 1000 works load fully; daily recommendation changes at local midnight; journal details no longer print `[object Object]`; seed can be run again without erasing dates; pages open from the top.
+- Discover is loaded on demand; removed unused files.
+- Journal: the same work can be logged at several concerts, each with its own details and companions.
+- Catalog: all 220 OpenOpus composers instead of 77; works are saved on the device and downloaded per composer or all at once.
