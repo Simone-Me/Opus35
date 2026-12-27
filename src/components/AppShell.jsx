@@ -1,13 +1,25 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, Outlet } from "react-router-dom";
+import {
+  Link,
+  NavLink,
+  Outlet,
+  useLocation,
+  useNavigate,
+  useNavigationType,
+} from "react-router-dom";
+import IconMenu from "~icons/streamline-ultimate/navigation-menu-1";
+import { useCompactHeader } from "../hooks/useCompactHeader";
+import { useSocial } from "../hooks/useSocial";
 import { getContactEmail } from "../lib/contact";
 import { hasSupabaseCredentials, supabase } from "../lib/supabaseClient";
+import NotificationBell from "./NotificationBell";
 
 const NAV_ITEMS = [
   { to: "/browse", label: "Composers" },
   { to: "/zibaldone", label: "Zibaldone" },
   { to: "/profile", label: "Profile" },
   { to: "/stats", label: "Discover" },
+  { to: "/social", label: "Social" },
 ];
 
 function AppShell() {
@@ -16,6 +28,15 @@ function AppShell() {
   const [isLogoutArmed, setIsLogoutArmed] = useState(false);
   const [authError, setAuthError] = useState("");
   const [copyNotice, setCopyNotice] = useState("");
+  // "menu", "notifications" or null: only one header panel is open at a time.
+  const [openPanel, setOpenPanel] = useState(null);
+  // Changes when a journal entry was added outside of the current page.
+  const [journalVersion, setJournalVersion] = useState(0);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const navigationType = useNavigationType();
+  const { headerRef, isCompact } = useCompactHeader();
+  const social = useSocial(user?.id);
   const contactEmail = getContactEmail();
   const logoutArmTimerRef = useRef(null);
 
@@ -107,7 +128,11 @@ function AppShell() {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(() => {
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") {
+        navigate("/auth?mode=recovery");
+      }
+
       setAuthError("");
       resetLogoutArm();
       loadUser();
@@ -118,50 +143,130 @@ function AppShell() {
       clearLogoutArmTimer();
       subscription.unsubscribe();
     };
+    // Subscribe once: the handlers only use refs, setters and navigation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    // Back and forward keep the position restored by the browser.
+    if (navigationType !== "POP") {
+      window.scrollTo(0, 0);
+    }
+  }, [location.pathname, navigationType]);
+
+  useEffect(() => {
+    if (!openPanel) {
+      return undefined;
+    }
+
+    function handlePointerDown(event) {
+      if (!headerRef.current?.contains(event.target)) {
+        setOpenPanel(null);
+      }
+    }
+
+    function handleKeyDown(event) {
+      if (event.key === "Escape") {
+        setOpenPanel(null);
+      }
+    }
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [openPanel, headerRef]);
+
+  function togglePanel(panel) {
+    setOpenPanel((previous) => (previous === panel ? null : panel));
+  }
+
+  function handleHeaderClick(event) {
+    if (event.target.closest("a")) {
+      setOpenPanel(null);
+    }
+  }
 
   return (
     <div className="app-shell">
-      <header className="topbar">
+      <header
+        ref={headerRef}
+        className={`topbar ${isCompact ? "is-compact" : ""} ${openPanel === "menu" ? "is-menu-open" : ""}`}
+        onClick={handleHeaderClick}
+      >
         <div className="topbar-row">
-          <div className="brand">Opus35</div>
-          <nav className="nav-links" aria-label="Primary navigation">
-            {NAV_ITEMS.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                className={({ isActive }) =>
-                  isActive ? "nav-link active" : "nav-link"
-                }
-              >
-                {item.label}
-              </NavLink>
-            ))}
-          </nav>
+          <Link className="brand" to="/browse">
+            Opus35
+          </Link>
 
-          {isAuthLoading ? (
-            <div className="user-chip">Checking session...</div>
-          ) : user?.email ? (
-            <div className="auth-quick-actions">
-              <div className="user-chip">{user.email}</div>
-              <button
-                className={`btn btn-small ${isLogoutArmed ? "btn-logout-armed" : ""}`}
-                onClick={handleLogoutClick}
-                type="button"
-              >
-                {isLogoutArmed ? "Click again to logout" : "Logout"}
-              </button>
-            </div>
-          ) : (
-            <div className="auth-quick-actions">
-              <Link className="btn btn-small" to="/auth?mode=login">
-                Login
-              </Link>
-              <Link className="btn btn-small" to="/auth?mode=signup">
-                Sign up
-              </Link>
-            </div>
-          )}
+          <div className="topbar-menu" id="primary-menu">
+            <nav className="nav-links" aria-label="Primary navigation">
+              {NAV_ITEMS.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={({ isActive }) =>
+                    isActive ? "nav-link active" : "nav-link"
+                  }
+                >
+                  {item.label}
+                </NavLink>
+              ))}
+            </nav>
+
+            {isAuthLoading ? (
+              <div className="user-chip">Checking session...</div>
+            ) : user?.email ? (
+              <div className="auth-quick-actions">
+                <div className="user-chip">
+                  {social.username ? `@${social.username}` : user.email}
+                </div>
+                <button
+                  className={`btn btn-small ${isLogoutArmed ? "btn-logout-armed" : ""}`}
+                  onClick={handleLogoutClick}
+                  type="button"
+                >
+                  {isLogoutArmed ? "Click again to logout" : "Logout"}
+                </button>
+              </div>
+            ) : (
+              <div className="auth-quick-actions">
+                <Link className="btn btn-small" to="/auth?mode=login">
+                  Login
+                </Link>
+                <Link className="btn btn-small" to="/auth?mode=signup">
+                  Sign up
+                </Link>
+              </div>
+            )}
+          </div>
+
+          <div className="topbar-tools">
+            {user && (
+              <NotificationBell
+                invitations={social.invitations}
+                isOpen={openPanel === "notifications"}
+                onToggle={() => togglePanel("notifications")}
+                onRefresh={social.refresh}
+                onJournalChange={() =>
+                  setJournalVersion((previous) => previous + 1)
+                }
+              />
+            )}
+            <button
+              type="button"
+              className="icon-btn menu-toggle-btn"
+              aria-controls="primary-menu"
+              aria-expanded={openPanel === "menu"}
+              aria-label="Menu"
+              onClick={() => togglePanel("menu")}
+            >
+              <IconMenu aria-hidden="true" height="18" width="18" />
+            </button>
+          </div>
         </div>
 
         {!hasSupabaseCredentials && (
@@ -174,7 +279,16 @@ function AppShell() {
         {authError && <div className="alert error">{authError}</div>}
       </header>
 
-      <Outlet context={{ user, isAuthLoading }} />
+      {social.isLoaded &&
+        !social.username &&
+        location.pathname !== "/social" && (
+          <div className="alert username-prompt">
+            Choose a username so that friends can find you.{" "}
+            <Link to="/social">Choose it now</Link>
+          </div>
+        )}
+
+      <Outlet context={{ user, isAuthLoading, social, journalVersion }} />
 
       <footer className="app-footer" aria-label="App and sources">
         <div className="footer-top-grid">
@@ -226,6 +340,9 @@ function AppShell() {
               </li>
               <li>
                 <Link to="/stats">Discover</Link>
+              </li>
+              <li>
+                <Link to="/social">Social</Link>
               </li>
             </ul>
           </section>

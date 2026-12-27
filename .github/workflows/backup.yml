@@ -3,6 +3,10 @@ name: Weekly backup
 # Supabase Free non conserva alcun backup — questa è l'unica copia
 # dei dati che esiste fuori dal progetto live. Gli artifact ruotano
 # automaticamente dopo retention-days.
+#
+# Il repository è pubblico: chiunque abbia un account GitHub può scaricare
+# gli artifact. Il dump contiene email e hash delle password, quindi viene
+# caricato solo cifrato con il secret BACKUP_PASSPHRASE.
 
 on:
   schedule:
@@ -20,11 +24,21 @@ jobs:
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y postgresql-client-17
 
-      - name: Dump database
+      - name: Dump and encrypt database
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           set -euo pipefail
-          filename="opus35-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
-          /usr/lib/postgresql/17/bin/pg_dump "${{ secrets.SUPABASE_DB_URL }}" --no-owner --no-privileges | gzip > "$filename"
+          if [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::error::Secret BACKUP_PASSPHRASE is missing: refusing to upload a readable dump."
+            exit 1
+          fi
+          filename="opus35-$(date -u +%Y%m%dT%H%M%SZ).sql.gz.gpg"
+          /usr/lib/postgresql/17/bin/pg_dump "$SUPABASE_DB_URL" --no-owner --no-privileges \
+            | gzip \
+            | gpg --batch --pinentry-mode loopback --symmetric --cipher-algo AES256 \
+                --passphrase-file <(printf '%s' "$BACKUP_PASSPHRASE") --output "$filename"
           echo "BACKUP_FILE=$filename" >> "$GITHUB_ENV"
 
       - name: Upload backup artifact

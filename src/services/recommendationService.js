@@ -1,19 +1,17 @@
+import { format } from "date-fns";
 import { hasSupabaseCredentials, supabase } from "../lib/supabaseClient";
 
 const UNIQUE_VIOLATION_CODE = "23505";
 
-function toIsoDate(value = new Date()) {
-  if (typeof value === "string") {
-    return value.slice(0, 10);
-  }
-
-  return value.toISOString().slice(0, 10);
+// The day changes at the user's midnight, not at midnight UTC.
+function toLocalDayKey(value) {
+  return format(value, "yyyy-MM-dd");
 }
 
 function addDays(isoDate, days) {
   const date = new Date(`${isoDate}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() + days);
-  return toIsoDate(date);
+  return date.toISOString().slice(0, 10);
 }
 
 function normalizeComposerLink(composerValue) {
@@ -45,7 +43,7 @@ export async function getDailyRecommendation({ userId, day = new Date() }) {
     return null;
   }
 
-  const dayKey = toIsoDate(day);
+  const dayKey = toLocalDayKey(day);
 
   const { data, error } = await supabase
     .from("daily_recommendations")
@@ -87,7 +85,7 @@ export async function generateDailyRecommendation({
     };
   }
 
-  const dayKey = toIsoDate(day);
+  const dayKey = toLocalDayKey(day);
   const minDate = addDays(dayKey, -364);
 
   const { data: usedRecords, error: usedError } = await supabase

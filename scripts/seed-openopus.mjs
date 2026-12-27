@@ -21,21 +21,6 @@ function toInteger(value) {
   return Number.isNaN(parsed) ? null : parsed;
 }
 
-function extractPublicationYear(...values) {
-  const text = values
-    .filter(Boolean)
-    .map((value) => String(value))
-    .join(" ");
-
-  const match = text.match(/\b(1[0-9]{3}|20[0-9]{2})\b/);
-
-  if (!match) {
-    return null;
-  }
-
-  return toInteger(match[1]);
-}
-
 function chunkArray(items, size) {
   const chunks = [];
   for (let index = 0; index < items.length; index += size) {
@@ -54,7 +39,9 @@ async function fetchJson(url) {
 
 async function upsertInChunks(tableName, rows, chunkSize = 500) {
   for (const chunk of chunkArray(rows, chunkSize)) {
-    const { error } = await supabase.from(tableName).upsert(chunk);
+    const { error } = await supabase
+      .from(tableName)
+      .upsert(chunk, { onConflict: "openopus_id" });
     if (error) {
       throw new Error(`Upsert failed for table ${tableName}: ${error.message}`);
     }
@@ -120,12 +107,13 @@ async function seed() {
           return;
         }
 
+        // OpenOpus has no dates. publication_year is left out on purpose, so
+        // a new seed never erases the years added from other sources.
         workRows.push({
           composer_id: composerId,
           openopus_id: openopusWorkId,
           title: work.title,
           genre: work.genre || null,
-          publication_year: extractPublicationYear(work.title, work.subtitle),
           popularity: toInteger(work.popular),
         });
       });

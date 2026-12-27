@@ -26,8 +26,8 @@ import {
   getUserLogs,
   removeUserLogCategory,
   toggleUserLogCategory,
-  upsertUserLogCategory,
 } from "../services/logService";
+import { saveCategoryWithInvites } from "../services/socialService";
 
 const COMPOSER_NOTE_MAX_LENGTH = 500;
 const WORK_ACTION_FILTERS = ["heard", "favorite", "bought", "alert"];
@@ -65,7 +65,7 @@ function getShortBio(value) {
 
 function ComposerPage() {
   const { composerId } = useParams();
-  const { user } = useOutletContext();
+  const { user, social, journalVersion } = useOutletContext();
 
   const [composer, setComposer] = useState(null);
   const [works, setWorks] = useState([]);
@@ -152,7 +152,7 @@ function ComposerPage() {
     }
 
     loadLogs();
-  }, [user?.id]);
+  }, [user?.id, journalVersion]);
 
   useEffect(() => {
     async function loadComposerNote() {
@@ -363,19 +363,21 @@ function ComposerPage() {
     }
   }
 
-  async function handleModalSave(values) {
+  async function handleModalSave(values, invitees) {
     if (!user?.id || !modalState.workId || !modalState.category) {
       return;
     }
 
     setIsSaving(true);
+    setError("");
 
     try {
-      await upsertUserLogCategory({
+      const inviteError = await saveCategoryWithInvites({
         userId: user.id,
         workId: modalState.workId,
         category: modalState.category,
         details: values,
+        invitees,
       });
       setModalState({
         isOpen: false,
@@ -384,7 +386,8 @@ function ComposerPage() {
         workTitle: "",
         initialValues: {},
       });
-      await refreshLogs();
+      setError(inviteError);
+      await Promise.all([refreshLogs(), social.refresh()]);
     } catch (saveError) {
       setError(saveError.message);
     } finally {
@@ -739,7 +742,9 @@ function ComposerPage() {
               <ul className="work-list">
                 {pagedWorks.map((work) => (
                   <li className="work-item" key={work.id}>
-                    <div className="work-row-main">
+                    <div
+                      className={`work-row-main ${expandedWorkId === work.id ? "is-expanded" : ""}`}
+                    >
                       <div className="work-head">
                         <p className="work-title">{work.title}</p>
                         <span className="work-publication-date">
@@ -861,6 +866,9 @@ function ComposerPage() {
       <CategoryModal
         isOpen={modalState.isOpen}
         category={modalState.category}
+        workId={modalState.workId}
+        invitations={social.invitations}
+        hasUsername={Boolean(social.username)}
         workTitle={modalState.workTitle}
         initialValues={modalState.initialValues}
         placeOptions={placeOptions}

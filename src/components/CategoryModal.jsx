@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import IconStreamlineUltimateArrowButtonRight1 from "~icons/streamline-ultimate/arrow-button-right-1";
 import IconStreamlineUltimateMultipleUsers1 from "~icons/streamline-ultimate/multiple-users-1";
+import { getConcertCompanions } from "../lib/companions";
+import CompanionField from "./CompanionField";
 
 const DEFAULT_PLACE_OPTIONS = ["Philharmonie de Paris", "Opera de Paris"];
 const VOCAL_ROLE_OPTIONS = [
@@ -58,8 +60,8 @@ function serializeVocals(vocalsValue) {
   }));
 }
 
-function CategoryModal({
-  isOpen,
+function CategoryModalForm({
+  workId,
   category,
   workTitle,
   initialValues,
@@ -68,11 +70,20 @@ function CategoryModal({
   onRemove,
   canRemove = false,
   placeOptions = [],
+  invitations = [],
+  hasUsername = false,
 }) {
-  const [values, setValues] = useState(initialValues || {});
-  const [isChoirOpen, setIsChoirOpen] = useState(false);
-  const [isStageDirectorOpen, setIsStageDirectorOpen] = useState(false);
-  const [isCommentOpen, setIsCommentOpen] = useState(false);
+  const [values, setValues] = useState(() => ({
+    ...(initialValues || {}),
+    vocals: normalizeVocals(initialValues?.vocals),
+  }));
+  const [invitees, setInvitees] = useState([]);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isChoirOpen, setIsChoirOpen] = useState(values.vocals.length > 0);
+  const [isStageDirectorOpen, setIsStageDirectorOpen] = useState(
+    Boolean(values.stageDirector),
+  );
+  const [isCommentOpen, setIsCommentOpen] = useState(Boolean(values.comment));
   const fields = useMemo(() => FORM_FIELDS[category] || [], [category]);
   const mergedPlaceOptions = useMemo(
     () =>
@@ -81,22 +92,6 @@ function CategoryModal({
       ),
     [placeOptions],
   );
-
-  useEffect(() => {
-    const normalized = {
-      ...(initialValues || {}),
-      vocals: normalizeVocals(initialValues?.vocals),
-    };
-
-    setValues(normalized);
-    setIsChoirOpen(category === "heard" && normalized.vocals.length > 0);
-    setIsStageDirectorOpen(Boolean(normalized.stageDirector));
-    setIsCommentOpen(Boolean(normalized.comment));
-  }, [initialValues]);
-
-  if (!isOpen || fields.length === 0) {
-    return null;
-  }
 
   function updateValue(name, value) {
     setValues((previous) => ({
@@ -143,10 +138,19 @@ function CategoryModal({
 
   async function handleSubmit(event) {
     event.preventDefault();
-    await onSave({
-      ...values,
-      vocals: serializeVocals(values.vocals),
-    });
+    setIsSaving(true);
+
+    const details = { ...values };
+
+    if (category === "heard") {
+      details.vocals = serializeVocals(values.vocals);
+    } else {
+      delete details.vocals;
+    }
+
+    // Invitations need a date: drop them if it was cleared afterwards.
+    await onSave(details, values.date ? invitees : []);
+    setIsSaving(false);
   }
 
   return (
@@ -282,6 +286,18 @@ function CategoryModal({
                 )}
               </div>
 
+              <CompanionField
+                concertDate={values.date}
+                companions={getConcertCompanions(
+                  invitations,
+                  workId,
+                  values.date,
+                )}
+                invitees={invitees}
+                onChange={setInvitees}
+                hasUsername={hasUsername}
+              />
+
               <div className="form-field heard-metteur-field">
                 <div className="heard-field-head">
                   <span>Metteur en scene</span>
@@ -397,14 +413,27 @@ function CategoryModal({
             <button type="button" className="btn" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="btn">
-              Save
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={isSaving}
+            >
+              {isSaving ? "Saving..." : "Save"}
             </button>
           </div>
         </form>
       </div>
     </div>
   );
+}
+
+// Mounted only while open, so every opening starts from fresh values.
+function CategoryModal({ isOpen, ...props }) {
+  if (!isOpen || !FORM_FIELDS[props.category]) {
+    return null;
+  }
+
+  return <CategoryModalForm {...props} />;
 }
 
 export default CategoryModal;

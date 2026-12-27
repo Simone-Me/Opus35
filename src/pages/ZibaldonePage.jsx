@@ -12,6 +12,7 @@ const SORTABLE_COLUMNS = {
   composer: "composer",
   epoch: "epoch",
   genre: "genre",
+  year: "publication_year",
 };
 
 function normalizeValue(value) {
@@ -144,6 +145,19 @@ function ZibaldonePage() {
     });
 
     const sorted = [...filtered].sort((left, right) => {
+      // Works without a date always go last, in both directions.
+      if (sortBy === SORTABLE_COLUMNS.year) {
+        if (!left.publication_year || !right.publication_year) {
+          return (
+            Number(!left.publication_year) - Number(!right.publication_year)
+          );
+        }
+
+        return sortDirection === "asc"
+          ? left.publication_year - right.publication_year
+          : right.publication_year - left.publication_year;
+      }
+
       const leftValue =
         sortBy === SORTABLE_COLUMNS.composer
           ? normalizeValue(left.composer?.name)
@@ -348,6 +362,14 @@ function ZibaldonePage() {
                     {sortLabel(SORTABLE_COLUMNS.genre, "Genre")}
                   </button>
                 </th>
+                <th>
+                  <button
+                    className="table-sort-btn"
+                    onClick={() => toggleSort(SORTABLE_COLUMNS.year)}
+                  >
+                    {sortLabel(SORTABLE_COLUMNS.year, "Date")}
+                  </button>
+                </th>
                 <th>Composer page</th>
               </tr>
             </thead>
@@ -358,6 +380,7 @@ function ZibaldonePage() {
                   <td>{work.composer?.name || "Unknown composer"}</td>
                   <td>{work.composer?.epoch || "Unknown"}</td>
                   <td>{work.genre || "Unknown"}</td>
+                  <td>{work.publication_year || "TBD"}</td>
                   <td>
                     {work.composer?.id ? (
                       <Link
@@ -375,7 +398,7 @@ function ZibaldonePage() {
 
               {pagedWorks.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="text-muted">
+                  <td colSpan={6} className="text-muted">
                     No works match the current filters.
                   </td>
                 </tr>

@@ -1,6 +1,6 @@
 import { hasSupabaseCredentials, supabase } from "../lib/supabaseClient";
 
-const WORKS_INDEX_BATCH_SIZE = 1000;
+const WORKS_BATCH_SIZE = 1000;
 
 function normalizeComposerLink(composerValue) {
   if (Array.isArray(composerValue)) {
@@ -66,24 +66,43 @@ export async function enrichComposerFromWikipedia(composerId) {
   return data;
 }
 
+// Supabase returns at most 1000 rows per request (Bach alone has more).
+async function fetchAllRows(buildQuery) {
+  const rows = [];
+
+  while (true) {
+    const { data, error } = await buildQuery().range(
+      rows.length,
+      rows.length + WORKS_BATCH_SIZE - 1,
+    );
+
+    if (error) {
+      throw error;
+    }
+
+    rows.push(...(data || []));
+
+    if (!data || data.length < WORKS_BATCH_SIZE) {
+      return rows;
+    }
+  }
+}
+
 export async function getWorksByComposerId(composerId) {
   if (!hasSupabaseCredentials || !composerId) {
     return [];
   }
 
-  const { data, error } = await supabase
-    .from("works")
-    .select(
-      "id,title,genre,publication_year,popularity,openopus_id,composer_id",
-    )
-    .eq("composer_id", composerId)
-    .order("title", { ascending: true });
-
-  if (error) {
-    throw error;
-  }
-
-  return data || [];
+  return fetchAllRows(() =>
+    supabase
+      .from("works")
+      .select(
+        "id,title,genre,publication_year,popularity,openopus_id,composer_id",
+      )
+      .eq("composer_id", composerId)
+      .order("title", { ascending: true })
+      .order("id", { ascending: true }),
+  );
 }
 
 export async function getWorksIndex() {
@@ -91,36 +110,15 @@ export async function getWorksIndex() {
     return [];
   }
 
-  const rows = [];
-  let offset = 0;
-
-  while (true) {
-    const { data, error } = await supabase
+  const rows = await fetchAllRows(() =>
+    supabase
       .from("works")
       .select(
         "id,title,genre,publication_year,popularity,openopus_id,composers(id,name,complete_name,epoch)",
       )
       .order("title", { ascending: true })
-      .range(offset, offset + WORKS_INDEX_BATCH_SIZE - 1);
-
-    if (error) {
-      throw error;
-    }
-
-    const chunk = data || [];
-
-    if (chunk.length === 0) {
-      break;
-    }
-
-    rows.push(...chunk);
-
-    if (chunk.length < WORKS_INDEX_BATCH_SIZE) {
-      break;
-    }
-
-    offset += WORKS_INDEX_BATCH_SIZE;
-  }
+      .order("id", { ascending: true }),
+  );
 
   return rows.map((work) => ({
     ...work,

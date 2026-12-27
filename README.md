@@ -38,11 +38,13 @@ For each product change (UI, behavior, data model, security, migrations, or depl
 - `/zibaldone`: Flat index of all works with search/filter/sort/pagination
 - `/profile`: User log entries by tab/category, edit and delete
 - `/stats`: User analytics from heard logs
+- `/social`: Username, user search, shared concerts
 - `/auth`: Email/password auth (login, signup, reset, signout)
 
 Main menu labels in UI:
 
-- `Composers`, `Zibaldone`, `Profile`, `Discover`
+- `Composers`, `Zibaldone`, `Profile`, `Discover`, `Social`
+- On phones the full header scrolls away and becomes a one-line bar with app name, notifications and burger menu
 - Logged-in state shows `Logout` with double-click confirmation (instead of an `Auth` menu item)
 
 ### Page behavior
@@ -73,6 +75,8 @@ Main menu labels in UI:
   - `record` (stored as `bought` category key, with details modal)
   - `alert` (flag)
 - Includes a `Notes` tab for private per-composer notes (owner-only, max 500 chars)
+- On phones, opening the note icon covers the work text so that all four actions are visible
+- Heard details include a `With` field to invite other users to the concert
 - Heard details include extended vocal data entry:
   - choir/solo mini-grid with multiple lines
   - vocal role selector (`Choir`, `Solo`, `Tenor`, etc.)
@@ -92,7 +96,7 @@ Main menu labels in UI:
 - Avoids repeating works already recommended during the previous 365 days
 - Search by work title or composer name
 - Filters by epoch and genre
-- Sort by title/composer/epoch/genre
+- Sort by title/composer/epoch/genre/date (works without a date go last)
 - Pagination with configurable page size
 
 #### Profile
@@ -105,6 +109,15 @@ Main menu labels in UI:
   - Add note (max 500 chars)
   - Delete note
   - Full chronological list of saved notes
+
+#### Social and notifications
+
+- Each user has a unique public username (3-20 lowercase letters, numbers, underscore), chosen at sign-up or in `/social`
+- User search matches the start of the username and exposes only id and username, never email or journal
+- Inviting someone to a concert needs a `heard` entry with a date; the private comment is never shared
+- The bell shows received requests and answers to sent ones, refreshed every minute while the tab is visible
+- Accepting adds the concert to the recipient's journal; if the same work is already logged on another date, the app warns that accepting replaces it
+- A declined request cannot be sent again for the same concert; pending ones can be cancelled and accepted ones unlinked
 
 #### Stats
 
@@ -128,7 +141,7 @@ Main menu labels in UI:
   - minimum 12 chars
   - at least 1 special character
   - confirm password must match
-- Password reset email
+- Password reset email and new-password form (`/auth?mode=recovery`)
 - Sign out
 
 #### Runtime safety
@@ -153,7 +166,7 @@ Script: `scripts/seed-openopus.mjs`
 - Upserts into `public.composers`
 - For each composer, fetches all works and upserts into `public.works`
 - Uses chunked upserts for large payloads
-- Attempts to infer `publication_year` from work title/subtitle text when available
+- Does not touch `publication_year`: OpenOpus provides no dates
 - If a single composer work fetch fails, the script logs warning and continues
 
 ### 2) Runtime catalog reads
@@ -228,6 +241,12 @@ Optional:
 - `npm run dates:propose -- --out=news/date-proposals-custom.json`
 - `npm run dates:propose -- --url=https://... --key=...`
 
+To turn a report into SQL, keeping only strictly verified matches:
+
+```bash
+node scripts/build-date-migration.mjs news/date-proposals-20260410.json supabase/migrations/202612270002_work_dates.sql
+```
+
 ### 8) Composer biography backfill utility
 
 Script: `scripts/enrich-composer-bios.mjs`
@@ -266,7 +285,7 @@ Schema: `supabase/schema.sql`
 
 - 1:1 with `auth.users`
 - Created automatically by trigger `handle_new_user()`
-- Key fields: `display_name`, `created_at`, `updated_at`
+- Key fields: `display_name`, `username` (unique), `created_at`, `updated_at`
 
 ### `public.user_logs`
 
@@ -294,6 +313,11 @@ Schema: `supabase/schema.sql`
 - Stores one generated recommendation per `(user_id, recommendation_date)`
 - Key fields: `user_id`, `work_id`, `recommendation_date`, `created_at`
 - Used by Zibaldone daily random recommendation and 365-day non-repeat behavior
+
+### `public.concert_invitations`
+
+- One row per pair of users, work and concert date, with status `pending`, `accepted` or `declined`
+- No direct client access: only through `search_users`, `invite_to_concert`, `get_my_invitations`, `respond_to_invitation`, `mark_invitation_answers_seen`, `remove_invitation`
 
 ### Indexing and search
 
@@ -382,6 +406,10 @@ If upgrading from an earlier phase, run:
 - `supabase/migrations/20260407_phase3_phase4.sql`
 - `supabase/migrations/20260409_profile_notes.sql`
 - `supabase/migrations/202604100001_composer_notes_daily_recommendations.sql`
+- `supabase/migrations/202612270001_social.sql`
+- `supabase/migrations/202612270002_work_dates.sql` (data only; run it after seeding on a database whose work ids match the report)
+
+For password reset, add `<site-url>/auth?mode=recovery` to Supabase → Authentication → URL Configuration → Redirect URLs.
 
 ### 4) Seed catalog
 
@@ -429,7 +457,7 @@ Set Netlify env vars:
 Two scheduled workflows keep the Supabase Free-tier project alive and back up its data, since Supabase Free pauses projects after a week of inactivity and does not retain any backups itself.
 
 - `.github/workflows/keepalive.yml`: pings the project's REST endpoint every night at 02:00 UTC (also runnable manually via `workflow_dispatch`).
-- `.github/workflows/backup.yml`: dumps the full database every Sunday at 03:11 UTC and uploads it as a workflow artifact (30-day retention, also runnable manually via `workflow_dispatch`).
+- `.github/workflows/backup.yml`: dumps the full database every Sunday at 03:11 UTC and uploads it, encrypted, as a workflow artifact (30-day retention, also runnable manually via `workflow_dispatch`).
 
 Required GitHub repo configuration (Settings → Secrets and variables → Actions):
 
@@ -440,6 +468,7 @@ Variables tab (same names as used elsewhere in this project, see `.env.example`)
 
 Secrets tab:
 
+- `BACKUP_PASSPHRASE`: long random passphrase that encrypts the backup (artifacts of a public repository can be downloaded by any GitHub user). The backup fails without it. Restore with `gpg --decrypt <file>.sql.gz.gpg | gunzip > backup.sql`.
 - `SUPABASE_DB_URL`: connection pooler string (Session or Transaction pooler, not the direct `db.<ref>.supabase.co` host, which is IPv6-only and unreachable from GitHub-hosted runners), found in Supabase dashboard → Project Settings → Database → Connection string. Format:
 
   ```text
