@@ -245,3 +245,11 @@
 - Discover is loaded on demand; removed unused files.
 - Journal: the same work can be logged at several concerts, each with its own details and companions.
 - Catalog: all 220 OpenOpus composers instead of 77; works are saved on the device and downloaded per composer or all at once.
+
+## update_n23 (2026-12-29)
+
+- Scheduled concerts: a future date is shown as `scheduled` instead of `attended`; the day after, the bell asks to confirm or correct it. Why: log a whole season in advance without counting concerts not yet attended.
+- Import: `/import` finds concerts in pasted text, files, screenshots or photos, with a review table before saving. Everything runs on the device and nothing of the source is stored.
+- Languages: English, French, Italian and Spanish, with one file per language.
+- Database: accepting an invitation to a future concert saves it as scheduled (`202612290001_scheduled_concerts.sql`).
+- "Heard" is now "Attended"; clearing a field of a concert now really clears it; journals with more than 1000 entries load fully.

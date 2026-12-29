@@ -11,6 +11,7 @@ import {
   generateDailyRecommendation,
   getDailyRecommendation,
 } from "../services/recommendationService";
+import { t } from "../lib/i18n";
 
 const SORTABLE_COLUMNS = {
   title: "title",
@@ -95,7 +96,7 @@ function ZibaldonePage() {
 
   async function handleGenerateRecommendation() {
     if (!user?.id) {
-      setError("Sign in to generate your daily recommendation.");
+      setError(t("Sign in to generate your daily recommendation."));
       return;
     }
 
@@ -227,10 +228,8 @@ function ZibaldonePage() {
     <main className="page">
       <div className="page-header">
         <div>
-          <h1>Zibaldone</h1>
-          <p className="text-muted">
-            Flat index of the works saved on this device.
-          </p>
+          <h1>{t("Zibaldone")}</h1>
+          <p className="text-muted">{t("Flat index of the works saved on this device.")}</p>
         </div>
 
         <div className="recommendation-actions">
@@ -241,13 +240,13 @@ function ZibaldonePage() {
             disabled={isGeneratingRecommendation}
           >
             {isGeneratingRecommendation
-              ? "Generating..."
-              : "Random recommendation"}
+              ? t("Generating...")
+              : t("Random recommendation")}
           </button>
           <span
             className="recommendation-info-icon"
-            title="It can be generated only once per day. The same recommendation is shown until 23:59."
-            aria-label="Daily recommendation info"
+            title={t("It can be generated only once per day. The same recommendation is shown until 23:59.")}
+            aria-label={t("Daily recommendation info")}
           >
             <IconStreamlineUltimateInformationCircleBold
               aria-hidden="true"
@@ -259,23 +258,25 @@ function ZibaldonePage() {
       </div>
 
       {isRecommendationLoading ? (
-        <p className="text-muted">Loading your daily recommendation...</p>
+        <p className="text-muted">{t("Loading your daily recommendation...")}</p>
       ) : dailyRecommendation?.work ? (
         <section className="daily-recommendation-card">
-          <h2>Today recommendation</h2>
+          <h2>{t("Today's recommendation")}</h2>
           <p>
             <strong>{dailyRecommendation.work.title}</strong>
             {" · "}
             {dailyRecommendation.work.composer?.complete_name ||
               dailyRecommendation.work.composer?.name ||
-              "Unknown composer"}
+              t("Unknown composer")}
           </p>
           <p className="text-muted">
-            Date: {dailyRecommendation.work.publication_year || "TBD"}
+            {t("Date: {date}", {
+              date: dailyRecommendation.work.publication_year || t("TBD"),
+            })}
           </p>
         </section>
       ) : (
-        <p className="text-muted">No recommendation generated today yet.</p>
+        <p className="text-muted">{t("No recommendation generated today yet.")}</p>
       )}
 
       <CatalogDownload
@@ -288,7 +289,7 @@ function ZibaldonePage() {
         <input
           className="input"
           type="search"
-          placeholder="Search by opus title or composer"
+          placeholder={t("Search by opus title or composer")}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
@@ -298,10 +299,10 @@ function ZibaldonePage() {
           value={epochFilter}
           onChange={(event) => setEpochFilter(event.target.value)}
         >
-          <option value="all">All epochs</option>
+          <option value="all">{t("All epochs")}</option>
           {availableEpochs.map((epoch) => (
             <option key={epoch} value={epoch}>
-              {epoch}
+              {t(epoch)}
             </option>
           ))}
         </select>
@@ -311,10 +312,10 @@ function ZibaldonePage() {
           value={genreFilter}
           onChange={(event) => setGenreFilter(event.target.value)}
         >
-          <option value="all">All genres</option>
+          <option value="all">{t("All genres")}</option>
           {availableGenres.map((genre) => (
             <option key={genre} value={genre}>
-              {genre}
+              {t(genre)}
             </option>
           ))}
         </select>
@@ -324,14 +325,14 @@ function ZibaldonePage() {
           value={pageSize}
           onChange={(event) => setPageSize(Number(event.target.value))}
         >
-          <option value={10}>10 / page</option>
-          <option value={25}>25 / page</option>
-          <option value={50}>50 / page</option>
-          <option value={100}>100 / page</option>
+          <option value={10}>{t("{count} / page", { count: 10 })}</option>
+          <option value={25}>{t("{count} / page", { count: 25 })}</option>
+          <option value={50}>{t("{count} / page", { count: 50 })}</option>
+          <option value={100}>{t("{count} / page", { count: 100 })}</option>
         </select>
       </div>
 
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error">{t(error)}</div>}
 
       {isLoading ? (
         <div className="table-skeleton">
@@ -341,7 +342,7 @@ function ZibaldonePage() {
         </div>
       ) : (
         <>
-          <p className="text-muted">{filteredWorks.length} works found.</p>
+          <p className="text-muted">{t("{count} works found.", { count: filteredWorks.length })}</p>
           <table className="table">
             <thead>
               <tr>
@@ -350,7 +351,7 @@ function ZibaldonePage() {
                     className="table-sort-btn"
                     onClick={() => toggleSort(SORTABLE_COLUMNS.title)}
                   >
-                    {sortLabel(SORTABLE_COLUMNS.title, "Opus")}
+                    {sortLabel(SORTABLE_COLUMNS.title, t("Opus"))}
                   </button>
                 </th>
                 <th>
@@ -358,7 +359,7 @@ function ZibaldonePage() {
                     className="table-sort-btn"
                     onClick={() => toggleSort(SORTABLE_COLUMNS.composer)}
                   >
-                    {sortLabel(SORTABLE_COLUMNS.composer, "Composer")}
+                    {sortLabel(SORTABLE_COLUMNS.composer, t("Composer"))}
                   </button>
                 </th>
                 <th>
@@ -366,7 +367,7 @@ function ZibaldonePage() {
                     className="table-sort-btn"
                     onClick={() => toggleSort(SORTABLE_COLUMNS.epoch)}
                   >
-                    {sortLabel(SORTABLE_COLUMNS.epoch, "Epoch")}
+                    {sortLabel(SORTABLE_COLUMNS.epoch, t("Epoch"))}
                   </button>
                 </th>
                 <th>
@@ -374,7 +375,7 @@ function ZibaldonePage() {
                     className="table-sort-btn"
                     onClick={() => toggleSort(SORTABLE_COLUMNS.genre)}
                   >
-                    {sortLabel(SORTABLE_COLUMNS.genre, "Genre")}
+                    {sortLabel(SORTABLE_COLUMNS.genre, t("Genre"))}
                   </button>
                 </th>
                 <th>
@@ -382,30 +383,28 @@ function ZibaldonePage() {
                     className="table-sort-btn"
                     onClick={() => toggleSort(SORTABLE_COLUMNS.year)}
                   >
-                    {sortLabel(SORTABLE_COLUMNS.year, "Date")}
+                    {sortLabel(SORTABLE_COLUMNS.year, t("Date"))}
                   </button>
                 </th>
-                <th>Composer page</th>
+                <th>{t("Composer page")}</th>
               </tr>
             </thead>
             <tbody>
               {pagedWorks.map((work) => (
                 <tr key={work.id}>
                   <td>{work.title}</td>
-                  <td>{work.composer?.name || "Unknown composer"}</td>
-                  <td>{work.composer?.epoch || "Unknown"}</td>
-                  <td>{work.genre || "Unknown"}</td>
-                  <td>{work.publication_year || "TBD"}</td>
+                  <td>{work.composer?.name || t("Unknown composer")}</td>
+                  <td>{t(work.composer?.epoch || "Unknown")}</td>
+                  <td>{t(work.genre || "Unknown")}</td>
+                  <td>{work.publication_year || t("TBD")}</td>
                   <td>
                     {work.composer?.id ? (
                       <Link
                         className="btn btn-small"
                         to={`/composer/${work.composer.id}`}
-                      >
-                        Open
-                      </Link>
+                      >{t("Open")}</Link>
                     ) : (
-                      <span className="text-muted">n/a</span>
+                      <span className="text-muted">{t("n/a")}</span>
                     )}
                   </td>
                 </tr>
@@ -415,8 +414,8 @@ function ZibaldonePage() {
                 <tr>
                   <td colSpan={6} className="text-muted">
                     {works.length === 0
-                      ? "No works on this device yet. Download everything above, or only the composers you like from the Composers page."
-                      : "No works match the current filters."}
+                      ? t("No works on this device yet. Download everything above, or only the composers you like from the Composers page.")
+                      : t("No works match the current filters.")}
                   </td>
                 </tr>
               )}
@@ -428,11 +427,9 @@ function ZibaldonePage() {
               className="btn btn-small"
               disabled={currentPage <= 1}
               onClick={() => setPage((previous) => Math.max(1, previous - 1))}
-            >
-              Prev
-            </button>
+            >{t("Prev")}</button>
             <span className="text-muted">
-              Page {currentPage} / {totalPages}
+              {t("Page {page} / {total}", { page: currentPage, total: totalPages })}
             </span>
             <button
               className="btn btn-small"
@@ -440,9 +437,7 @@ function ZibaldonePage() {
               onClick={() =>
                 setPage((previous) => Math.min(totalPages, previous + 1))
               }
-            >
-              Next
-            </button>
+            >{t("Next")}</button>
           </div>
         </>
       )}

@@ -1,4 +1,5 @@
 import { Component } from "react";
+import { t } from "../lib/i18n";
 
 class ErrorBoundary extends Component {
   constructor(props) {
@@ -21,11 +22,8 @@ class ErrorBoundary extends Component {
     if (this.state.hasError) {
       return (
         <main className="page">
-          <h1>Something went wrong</h1>
-          <p className="text-muted">
-            A runtime error occurred. Refresh the page or navigate back to
-            Browse.
-          </p>
+          <h1>{t("Something went wrong")}</h1>
+          <p className="text-muted">{t("A runtime error occurred. Refresh the page or navigate back to Browse.")}</p>
           <div className="alert error">{this.state.errorMessage}</div>
         </main>
       );

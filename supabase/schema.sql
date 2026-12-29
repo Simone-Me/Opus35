@@ -546,7 +546,13 @@ begin
 
     if public.concert_on(v_log.details, v_date) is null then
       v_concerts := public.concert_list(v_log.details)
-        || jsonb_build_array(v_invitation.details || jsonb_build_object('id', gen_random_uuid()));
+        || jsonb_build_array(
+          v_invitation.details
+          || jsonb_build_object('id', gen_random_uuid())
+          -- Not yet taken place: the app asks to confirm it the day after.
+          || case when v_invitation.concert_date > current_date
+               then '{"scheduled": true}'::jsonb else '{}'::jsonb end
+        );
     else
       -- Already logged: keep what the user wrote, fill in what is missing.
       select jsonb_agg(

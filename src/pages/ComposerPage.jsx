@@ -1,4 +1,3 @@
-import { format } from "date-fns";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext, useParams } from "react-router-dom";
 import IconStreamlineUltimateBinocular from "~icons/streamline-ultimate/binocular";
@@ -7,7 +6,7 @@ import IconStreamlineUltimateMusicOnOff1 from "~icons/streamline-ultimate/music-
 import IconStreamlineUltimateSafetyDrownHand from "~icons/streamline-ultimate/safety-drown-hand";
 import IconStreamlineUltimateSmileySmile1Bold from "~icons/streamline-ultimate/smiley-smile-1-bold";
 import CategoryModal from "../components/CategoryModal";
-import { getConcerts } from "../lib/concerts";
+import { getConcerts, getConcertStatus } from "../lib/concerts";
 import {
   CATEGORIES,
   CATEGORY_ORDER,
@@ -31,6 +30,7 @@ import {
   toggleUserLogCategory,
 } from "../services/logService";
 import { saveCategoryWithInvites } from "../services/socialService";
+import { formatDay, msg, t, tRich } from "../lib/i18n";
 
 const COMPOSER_NOTE_MAX_LENGTH = 500;
 const WORK_ACTION_FILTERS = ["heard", "favorite", "bought", "alert"];
@@ -38,29 +38,60 @@ const WORK_ACTION_FILTERS = ["heard", "favorite", "bought", "alert"];
 const WORK_ACTION_METADATA = {
   heard: {
     icon: IconStreamlineUltimateBinocular,
-    actionLabel: "attended",
-    filterLabel: "Attended",
-    hint: "attended a performance of the opus",
+    actionLabel: msg("attended"),
+    filterLabel: msg("Attended"),
+    hint: msg("attended a performance of the opus"),
   },
   bought: {
     icon: IconStreamlineUltimateCdPlaying,
-    actionLabel: "own",
-    filterLabel: "Record",
-    hint: "bought a recording of the opus",
+    actionLabel: msg("own"),
+    filterLabel: msg("Record"),
+    hint: msg("bought a recording of the opus"),
   },
   favorite: {
     icon: IconStreamlineUltimateSmileySmile1Bold,
-    actionLabel: "favorite",
-    filterLabel: "Favorite",
-    hint: "marked as a favorite",
+    actionLabel: msg("favorite"),
+    filterLabel: msg("Favorite"),
+    hint: msg("marked as a favorite"),
   },
   alert: {
     icon: IconStreamlineUltimateSafetyDrownHand,
-    actionLabel: "alert",
-    filterLabel: "Alert",
-    hint: "interested to go to a performance or buy a record",
+    actionLabel: msg("alert"),
+    filterLabel: msg("Alert"),
+    hint: msg("interested to go to a performance or buy a record"),
   },
 };
+
+function isOnlyScheduled(log) {
+  const concerts = getConcerts(log);
+  return (
+    concerts.length > 0 &&
+    concerts.every((concert) => getConcertStatus(concert) !== "attended")
+  );
+}
+
+// Concerts still to come have their own label next to the attended ones.
+function getCategoryPills(log) {
+  return (log?.categories || []).flatMap((category) => {
+    if (category !== "heard") {
+      return [{ category, label: CATEGORIES[category]?.label || category }];
+    }
+
+    const concerts = getConcerts(log);
+    const attended = concerts.filter(
+      (concert) => getConcertStatus(concert) === "attended",
+    ).length;
+
+    return [
+      { category, label: CATEGORIES.heard.label, count: attended },
+      {
+        category: "scheduled",
+        label: msg("Scheduled"),
+        count: concerts.length - attended,
+      },
+    ].filter((pill) => pill.count > 0);
+  });
+}
 
 function getShortBio(value) {
   return (value || "").trim();
@@ -68,7 +99,8 @@ function getShortBio(value) {
 
 function ComposerPage() {
   const { composerId } = useParams();
-  const { user, social, journalVersion } = useOutletContext();
+  const { user, social, journalVersion, refreshEvenings } =
+    useOutletContext();
 
   const [composer, setComposer] = useState(null);
   const [works, setWorks] = useState([]);
@@ -204,7 +236,7 @@ function ComposerPage() {
       } catch (enrichError) {
         console.warn("Biography enrichment unavailable", enrichError);
         setEnrichmentNotice(
-          "Biography enrichment is temporarily unavailable. You can continue browsing works.",
+          t("Biography enrichment is temporarily unavailable. You can continue browsing works."),
         );
       } finally {
         setIsEnriching(false);
@@ -356,7 +388,7 @@ function ComposerPage() {
 
   async function handleCategoryAction(workId, workTitle, category) {
     if (!user?.id) {
-      setError("Sign in first to save categories.");
+      setError(t("Sign in first to save categories."));
       return;
     }
 
@@ -406,7 +438,11 @@ function ComposerPage() {
         initialValues: {},
       });
       setError(inviteError);
-      await Promise.all([refreshLogs(), social.refresh()]);
+      await Promise.all([
+        refreshLogs(),
+        social.refresh(),
+        refreshEvenings(),
+      ]);
     } catch (saveError) {
       setError(saveError.message);
     } finally {
@@ -454,19 +490,19 @@ function ComposerPage() {
     event.preventDefault();
 
     if (!user?.id || !composer?.id) {
-      setError("Sign in first to save a composer note.");
+      setError(t("Sign in first to save a composer note."));
       return;
     }
 
     const normalizedNote = composerNoteDraft.trim();
 
     if (!normalizedNote) {
-      setError("Write a note before saving.");
+      setError(t("Write a note before saving."));
       return;
     }
 
     if (normalizedNote.length > COMPOSER_NOTE_MAX_LENGTH) {
-      setError("Note must be 500 characters or fewer.");
+      setError(t("Note must be 500 characters or fewer."));
       return;
     }
 
@@ -513,10 +549,8 @@ function ComposerPage() {
   if (!hasSupabaseCredentials) {
     return (
       <main className="page">
-        <h1>Composer profile</h1>
-        <p className="text-muted">
-          Configure Supabase env variables to load composers.
-        </p>
+        <h1>{t("Composer profile")}</h1>
+        <p className="text-muted">{t("Configure Supabase env variables to load composers.")}</p>
       </main>
     );
   }
@@ -534,14 +568,14 @@ function ComposerPage() {
   if (!composer) {
     return (
       <main className="page">
-        <h1>Composer not found</h1>
+        <h1>{t("Composer not found")}</h1>
         <p className="text-muted">
-          If this artist is not present, you can suggest it in the{" "}
-          <a href="#footer-contact">contact area</a>.
+          {tRich(
+            "If this artist is not present, you can suggest it in the <link>contact area</link>.",
+            { link: <a href="#footer-contact" /> },
+          )}
         </p>
-        <Link className="btn" to="/browse">
-          Back to browse
-        </Link>
+        <Link className="btn" to="/browse">{t("Back to browse")}</Link>
       </main>
     );
   }
@@ -555,55 +589,53 @@ function ComposerPage() {
         {composer.portrait_url ? (
           <img
             src={composer.portrait_url}
-            alt={`Portrait of ${composer.name}`}
+            alt={t("Portrait of {name}", { name: composer.name })}
             className="composer-profile-image"
           />
         ) : (
-          <div className="composer-profile-placeholder">No portrait</div>
+          <div className="composer-profile-placeholder">{t("No portrait")}</div>
         )}
 
         <div>
           <h1>{composerDisplayName}</h1>
           <p className="text-muted">
-            {composer.epoch || "Unknown epoch"}
+            {t(composer.epoch || "Unknown epoch")}
             {composer.birth ? ` · ${composer.birth}` : ""}
             {composer.death ? ` - ${composer.death}` : ""}
           </p>
           {composer.complete_name &&
             composer.name !== composer.complete_name && (
-              <p className="text-muted">Listed as {composer.name}</p>
+              <p className="text-muted">{t("Listed as {name}", { name: composer.name })}</p>
             )}
           {composer.wikipedia_url && (
             <p>
-              <a href={composer.wikipedia_url} target="_blank" rel="noreferrer">
-                Open Wikipedia source
-              </a>
+              <a href={composer.wikipedia_url} target="_blank" rel="noreferrer">{t("Open Wikipedia source")}</a>
             </p>
           )}
           {isEnriching && (
-            <p className="text-muted">Fetching Wikipedia enrichment...</p>
+            <p className="text-muted">{t("Fetching Wikipedia enrichment...")}</p>
           )}
           <p className="text-muted composer-contact-hint">
-            Missing an artist? Suggest it <a href="#footer-contact">here</a>.
+            {tRich("Missing an artist? Suggest it <link>here</link>.", {
+              link: <a href="#footer-contact" />,
+            })}
           </p>
           <p>
-            <Link className="btn btn-small" to="/zibaldone">
-              Open Zibaldone index
-            </Link>
+            <Link className="btn btn-small" to="/zibaldone">{t("Open Zibaldone index")}</Link>
           </p>
         </div>
       </div>
 
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error">{t(error)}</div>}
 
       <section>
-        <h2>Biography</h2>
+        <h2>{t("Biography")}</h2>
         <p
           ref={bioRef}
           className={`text-muted composer-bio-text ${isBioExpanded ? "is-expanded" : ""}`}
         >
           {biography ||
-            "No biography yet. Visit again to trigger lazy enrichment."}
+            t("No biography yet. Visit again to trigger lazy enrichment.")}
         </p>
         {biography && canExpandBio && (
           <button
@@ -611,37 +643,31 @@ function ComposerPage() {
             className="btn btn-small composer-bio-toggle"
             onClick={() => setIsBioExpanded((current) => !current)}
           >
-            {isBioExpanded ? "See less" : "See more"}
+            {isBioExpanded ? t("See less") : t("See more")}
           </button>
         )}
         {enrichmentNotice && <p className="text-muted">{enrichmentNotice}</p>}
       </section>
 
-      <div className="tab-row" role="tablist" aria-label="Composer sections">
+      <div className="tab-row" role="tablist" aria-label={t("Composer sections")}>
         <button
           className={`tab-btn ${activeTab === "works" ? "active" : ""}`}
           type="button"
           onClick={() => setActiveTab("works")}
-        >
-          Works
-        </button>
+        >{t("Works")}</button>
         <button
           className={`tab-btn ${activeTab === "notes" ? "active" : ""}`}
           type="button"
           onClick={() => setActiveTab("notes")}
-        >
-          Notes
-        </button>
+        >{t("Notes")}</button>
       </div>
 
       {activeTab === "notes" && (
         <section className="composer-note-section">
-          <h2>Private composer note</h2>
+          <h2>{t("Private composer note")}</h2>
 
           {!user ? (
-            <p className="text-muted">
-              Sign in to save a private note for this composer.
-            </p>
+            <p className="text-muted">{t("Sign in to save a private note for this composer.")}</p>
           ) : isComposerNoteLoading ? (
             <div className="table-skeleton">
               <div className="skeleton skeleton-line" />
@@ -655,7 +681,7 @@ function ComposerPage() {
               <textarea
                 className="textarea"
                 maxLength={COMPOSER_NOTE_MAX_LENGTH}
-                placeholder="Write your private note for this composer"
+                placeholder={t("Write your private note for this composer")}
                 value={composerNoteDraft}
                 onChange={(event) => setComposerNoteDraft(event.target.value)}
               />
@@ -672,9 +698,7 @@ function ComposerPage() {
                       type="button"
                       onClick={handleDeleteComposerNote}
                       disabled={isComposerNoteSaving}
-                    >
-                      Delete
-                    </button>
+                    >{t("Delete")}</button>
                   )}
                   <button
                     className="btn btn-small"
@@ -682,10 +706,10 @@ function ComposerPage() {
                     disabled={isComposerNoteSaving}
                   >
                     {isComposerNoteSaving
-                      ? "Saving..."
+                      ? t("Saving...")
                       : composerNote
-                        ? "Update"
-                        : "Save"}
+                        ? t("Update")
+                        : t("Save")}
                   </button>
                 </div>
               </div>
@@ -698,22 +722,21 @@ function ComposerPage() {
         <section className="works-section">
           <div className="page-header">
             <div>
-              <h2>All opus</h2>
+              <h2>{t("All opus")}</h2>
               <p className="text-muted">
-                {filteredWorks.length} works found.
+                {t("{count} works found.", { count: filteredWorks.length })}
                 {savedAt && (
                   <>
                     {" "}
-                    Saved on this device on{" "}
-                    {format(new Date(savedAt), "yyyy-MM-dd")}.{" "}
+                    {t("Saved on this device on {date}.", {
+                      date: formatDay(savedAt),
+                    })}{" "}
                     <button
                       type="button"
                       className="text-btn"
                       disabled={isWorksLoading}
                       onClick={handleUpdateWorks}
-                    >
-                      Update
-                    </button>
+                    >{t("Update")}</button>
                   </>
                 )}
               </p>
@@ -722,7 +745,7 @@ function ComposerPage() {
               <input
                 className="input"
                 type="search"
-                placeholder="Search works"
+                placeholder={t("Search works")}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
@@ -731,10 +754,10 @@ function ComposerPage() {
                 value={genreFilter}
                 onChange={(event) => setGenreFilter(event.target.value)}
               >
-                <option value="all">All genres</option>
+                <option value="all">{t("All genres")}</option>
                 {availableGenres.map((genre) => (
                   <option key={genre} value={genre}>
-                    {genre}
+                    {t(genre)}
                   </option>
                 ))}
               </select>
@@ -743,22 +766,20 @@ function ComposerPage() {
                 value={pageSize}
                 onChange={(event) => setPageSize(Number(event.target.value))}
               >
-                <option value={10}>10 / page</option>
-                <option value={20}>20 / page</option>
-                <option value={50}>50 / page</option>
+                <option value={10}>{t("{count} / page", { count: 10 })}</option>
+                <option value={20}>{t("{count} / page", { count: 20 })}</option>
+                <option value={50}>{t("{count} / page", { count: 50 })}</option>
               </select>
             </div>
           </div>
 
           <div className="filter-chip-row work-action-filter-row">
-            <span className="text-muted">Actions</span>
+            <span className="text-muted">{t("Actions")}</span>
             <button
               className={`chip ${actionFilters.length === 0 ? "active" : ""}`}
               onClick={() => setActionFilters([])}
               type="button"
-            >
-              Show all
-            </button>
+            >{t("Show all")}</button>
             {WORK_ACTION_FILTERS.map((category) => {
               const metadata = WORK_ACTION_METADATA[category];
 
@@ -769,7 +790,7 @@ function ComposerPage() {
                   onClick={() => handleActionFilterToggle(category)}
                   type="button"
                 >
-                  {metadata.filterLabel}
+                  {t(metadata.filterLabel)}
                 </button>
               );
             })}
@@ -792,20 +813,19 @@ function ComposerPage() {
                       <div className="work-head">
                         <p className="work-title">{work.title}</p>
                         <span className="work-publication-date">
-                          Date: {work.publication_year || "TBD"}
+                          {t("Date: {date}", {
+                            date: work.publication_year || t("TBD"),
+                          })}
                         </span>
                         <div className="work-active-categories">
-                          {(workLogLookup.get(work.id)?.categories || []).map(
-                            (category) => (
+                          {getCategoryPills(workLogLookup.get(work.id)).map(
+                            ({ category, label, count }) => (
                               <span
                                 className={`active-category-pill active-${category}`}
-                                key={`${work.id}-${category}`}
+                                key={label}
                               >
-                                {CATEGORIES[category]?.label || category}
-                                {category === "heard" &&
-                                  getConcerts(workLogLookup.get(work.id))
-                                    .length > 1 &&
-                                  ` ×${getConcerts(workLogLookup.get(work.id)).length}`}
+                                {t(label)}
+                                {count > 1 && ` ×${count}`}
                               </span>
                             ),
                           )}
@@ -815,7 +835,9 @@ function ComposerPage() {
                       <div className="work-controls-row">
                         <button
                           aria-expanded={expandedWorkId === work.id}
-                          aria-label={`Toggle category controls for ${work.title}`}
+                          aria-label={t("Toggle category controls for {title}", {
+                            title: work.title,
+                          })}
                           className={`btn btn-small work-toggle-btn ${expandedWorkId === work.id ? "expanded" : ""}`}
                           onClick={() =>
                             setExpandedWorkId((previous) =>
@@ -856,12 +878,8 @@ function ComposerPage() {
                                     category,
                                   )
                                 }
-                                title={actionMetadata.hint || undefined}
-                                aria-label={
-                                  actionMetadata.hint
-                                    ? `${metadata.label}. ${actionMetadata.hint}`
-                                    : metadata.label
-                                }
+                                title={t(actionMetadata.hint)}
+                                aria-label={`${t(metadata.label)}. ${t(actionMetadata.hint)}`}
                                 disabled={
                                   isSaving || expandedWorkId !== work.id
                                 }
@@ -872,7 +890,16 @@ function ComposerPage() {
                                   height="16"
                                   width="16"
                                 />
-                                <span>{actionMetadata.actionLabel}</span>
+                                <span>
+                                  {t(
+                                    category === "heard" &&
+                                      isOnlyScheduled(
+                                        workLogLookup.get(work.id),
+                                      )
+                                      ? "scheduled"
+                                      : actionMetadata.actionLabel,
+                                  )}
+                                </span>
                               </button>
                             );
                           })}
@@ -890,11 +917,9 @@ function ComposerPage() {
                   onClick={() =>
                     setPage((previous) => Math.max(1, previous - 1))
                   }
-                >
-                  Prev
-                </button>
+                >{t("Prev")}</button>
                 <span className="text-muted">
-                  Page {currentPage} / {totalPages}
+                  {t("Page {page} / {total}", { page: currentPage, total: totalPages })}
                 </span>
                 <button
                   className="btn btn-small"
@@ -902,9 +927,7 @@ function ComposerPage() {
                   onClick={() =>
                     setPage((previous) => Math.min(totalPages, previous + 1))
                   }
-                >
-                  Next
-                </button>
+                >{t("Next")}</button>
               </div>
             </>
           )}

@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useSyncExternalStore } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import AppShell from "./components/AppShell";
 import AuthPage from "./pages/AuthPage";
@@ -8,13 +8,32 @@ import NotFoundPage from "./pages/NotFoundPage";
 import ProfilePage from "./pages/ProfilePage";
 import SocialPage from "./pages/SocialPage";
 import ZibaldonePage from "./pages/ZibaldonePage";
+import { getLanguage, subscribeToLanguage } from "./lib/i18n";
 
-// The charts library is half of the bundle: load it only when needed.
+// Loaded only when opened: the charts library alone is half of the bundle.
+const ImportPage = lazy(() => import("./pages/ImportPage"));
 const StatsPage = lazy(() => import("./pages/StatsPage"));
 
-function App() {
+function LazyPage({ children }) {
   return (
-    <Routes>
+    <Suspense
+      fallback={
+        <main className="page">
+          <div className="skeleton skeleton-title" />
+        </main>
+      }
+    >
+      {children}
+    </Suspense>
+  );
+}
+
+function App() {
+  // A new key rebuilds every page, so all texts change language at once.
+  const language = useSyncExternalStore(subscribeToLanguage, getLanguage);
+
+  return (
+    <Routes key={language}>
       <Route path="/" element={<AppShell />}>
         <Route index element={<Navigate to="/browse" replace />} />
         <Route path="browse" element={<BrowsePage />} />
@@ -24,15 +43,17 @@ function App() {
         <Route
           path="stats"
           element={
-            <Suspense
-              fallback={
-                <main className="page">
-                  <div className="skeleton skeleton-title" />
-                </main>
-              }
-            >
+            <LazyPage>
               <StatsPage />
-            </Suspense>
+            </LazyPage>
+          }
+        />
+        <Route
+          path="import"
+          element={
+            <LazyPage>
+              <ImportPage />
+            </LazyPage>
           }
         />
         <Route path="social" element={<SocialPage />} />

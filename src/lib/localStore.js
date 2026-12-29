@@ -63,7 +63,7 @@ export async function readAllLocal(prefix) {
 export async function writeLocal(entries) {
   try {
     if (!(await openDb())) {
-      throw new Error("IndexedDB unavailable");
+      throw new DOMException("IndexedDB unavailable", "InvalidStateError");
     }
 
     await run("readwrite", (store) => {

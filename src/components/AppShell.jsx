@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Link,
   NavLink,
@@ -9,17 +9,20 @@ import {
 } from "react-router-dom";
 import IconMenu from "~icons/streamline-ultimate/navigation-menu-1";
 import { useCompactHeader } from "../hooks/useCompactHeader";
+import { useEvenings } from "../hooks/useEvenings";
 import { useSocial } from "../hooks/useSocial";
 import { getContactEmail } from "../lib/contact";
 import { hasSupabaseCredentials, supabase } from "../lib/supabaseClient";
+import LanguageSelect from "./LanguageSelect";
 import NotificationBell from "./NotificationBell";
+import { msg, t, tRich } from "../lib/i18n";
 
 const NAV_ITEMS = [
-  { to: "/browse", label: "Composers" },
-  { to: "/zibaldone", label: "Zibaldone" },
-  { to: "/profile", label: "Profile" },
-  { to: "/stats", label: "Discover" },
-  { to: "/social", label: "Social" },
+  { to: "/browse", label: msg("Composers") },
+  { to: "/zibaldone", label: msg("Zibaldone") },
+  { to: "/profile", label: msg("Profile") },
+  { to: "/stats", label: msg("Discover") },
+  { to: "/social", label: msg("Social") },
 ];
 
 function AppShell() {
@@ -37,8 +40,17 @@ function AppShell() {
   const navigationType = useNavigationType();
   const { headerRef, isCompact } = useCompactHeader();
   const social = useSocial(user?.id);
+  const { evenings, refresh: refreshEvenings } = useEvenings(
+    user?.id,
+    journalVersion,
+  );
   const contactEmail = getContactEmail();
   const logoutArmTimerRef = useRef(null);
+
+  const notifyJournalChange = useCallback(
+    () => setJournalVersion((previous) => previous + 1),
+    [],
+  );
 
   async function handleCopyContactEmail() {
     try {
@@ -53,10 +65,10 @@ function AppShell() {
         document.body.removeChild(input);
       }
 
-      setCopyNotice("Email copied");
+      setCopyNotice(t("Email copied"));
       setTimeout(() => setCopyNotice(""), 1800);
     } catch {
-      setCopyNotice("Copy failed");
+      setCopyNotice(t("Copy failed"));
       setTimeout(() => setCopyNotice(""), 1800);
     }
   }
@@ -104,7 +116,7 @@ function AppShell() {
       resetLogoutArm();
     } catch (logoutError) {
       resetLogoutArm();
-      setAuthError(logoutError.message || "Unable to sign out right now.");
+      setAuthError(logoutError.message || t("Unable to sign out right now."));
     }
   }
 
@@ -203,7 +215,7 @@ function AppShell() {
           </Link>
 
           <div className="topbar-menu" id="primary-menu">
-            <nav className="nav-links" aria-label="Primary navigation">
+            <nav className="nav-links" aria-label={t("Primary navigation")}>
               {NAV_ITEMS.map((item) => (
                 <NavLink
                   key={item.to}
@@ -212,13 +224,15 @@ function AppShell() {
                     isActive ? "nav-link active" : "nav-link"
                   }
                 >
-                  {item.label}
+                  {t(item.label)}
                 </NavLink>
               ))}
             </nav>
 
+            <LanguageSelect />
+
             {isAuthLoading ? (
-              <div className="user-chip">Checking session...</div>
+              <div className="user-chip">{t("Checking session...")}</div>
             ) : user?.email ? (
               <div className="auth-quick-actions">
                 <div className="user-chip">
@@ -229,17 +243,13 @@ function AppShell() {
                   onClick={handleLogoutClick}
                   type="button"
                 >
-                  {isLogoutArmed ? "Click again to logout" : "Logout"}
+                  {isLogoutArmed ? t("Click again to logout") : t("Logout")}
                 </button>
               </div>
             ) : (
               <div className="auth-quick-actions">
-                <Link className="btn btn-small" to="/auth?mode=login">
-                  Login
-                </Link>
-                <Link className="btn btn-small" to="/auth?mode=signup">
-                  Sign up
-                </Link>
+                <Link className="btn btn-small" to="/auth?mode=login">{t("Login")}</Link>
+                <Link className="btn btn-small" to="/auth?mode=signup">{t("Sign up")}</Link>
               </div>
             )}
           </div>
@@ -247,13 +257,13 @@ function AppShell() {
           <div className="topbar-tools">
             {user && (
               <NotificationBell
+                userId={user.id}
+                evenings={evenings}
                 invitations={social.invitations}
                 isOpen={openPanel === "notifications"}
                 onToggle={() => togglePanel("notifications")}
                 onRefresh={social.refresh}
-                onJournalChange={() =>
-                  setJournalVersion((previous) => previous + 1)
-                }
+                onJournalChange={notifyJournalChange}
               />
             )}
             <button
@@ -261,7 +271,7 @@ function AppShell() {
               className="icon-btn menu-toggle-btn"
               aria-controls="primary-menu"
               aria-expanded={openPanel === "menu"}
-              aria-label="Menu"
+              aria-label={t("Menu")}
               onClick={() => togglePanel("menu")}
             >
               <IconMenu aria-hidden="true" height="18" width="18" />
@@ -270,10 +280,7 @@ function AppShell() {
         </div>
 
         {!hasSupabaseCredentials && (
-          <div className="env-warning">
-            Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env to activate
-            auth and DB.
-          </div>
+          <div className="env-warning">{t("Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env to activate auth and DB.")}</div>
         )}
 
         {authError && <div className="alert error">{authError}</div>}
@@ -283,31 +290,39 @@ function AppShell() {
         !social.username &&
         location.pathname !== "/social" && (
           <div className="alert username-prompt">
-            Choose a username so that friends can find you.{" "}
-            <Link to="/social">Choose it now</Link>
+            {tRich(
+              "Choose a username so that friends can find you. <link>Choose it now</link>",
+              { link: <Link to="/social" /> },
+            )}
           </div>
         )}
 
-      <Outlet context={{ user, isAuthLoading, social, journalVersion }} />
+      <Outlet
+        context={{
+          user,
+          isAuthLoading,
+          social,
+          journalVersion,
+          notifyJournalChange,
+          refreshEvenings,
+        }}
+      />
 
-      <footer className="app-footer" aria-label="App and sources">
+      <footer className="app-footer" aria-label={t("App and sources")}>
         <div className="footer-top-grid">
           <section
             id="footer-contact"
             className="footer-col"
-            aria-label="Contact and suggestions"
+            aria-label={t("Contact and suggestions")}
           >
-            <h3 className="footer-heading">Contact</h3>
-            <p className="footer-contact-text">
-              Contact us, suggest an artist, report a bug, others informations
-              or make a donation:
-            </p>
+            <h3 className="footer-heading">{t("Contact")}</h3>
+            <p className="footer-contact-text">{t("Contact us, suggest an artist, report a bug, ask a question or make a donation:")}</p>
             <div className="footer-email-row">
               <span className="footer-email-value">{contactEmail}</span>
               <button
                 type="button"
                 className="footer-copy-btn"
-                aria-label="Copy contact email"
+                aria-label={t("Copy contact email")}
                 onClick={handleCopyContactEmail}
               >
                 <svg
@@ -326,29 +341,29 @@ function AppShell() {
             {copyNotice && <p className="footer-copy-notice">{copyNotice}</p>}
           </section>
 
-          <section className="footer-col" aria-label="Navigation">
-            <h3 className="footer-heading">Navigation</h3>
+          <section className="footer-col" aria-label={t("Navigation")}>
+            <h3 className="footer-heading">{t("Navigation")}</h3>
             <ul className="footer-link-list">
               <li>
-                <Link to="/browse">Composers</Link>
+                <Link to="/browse">{t("Composers")}</Link>
               </li>
               <li>
-                <Link to="/zibaldone">Zibaldone</Link>
+                <Link to="/zibaldone">{t("Zibaldone")}</Link>
               </li>
               <li>
-                <Link to="/profile">Profile</Link>
+                <Link to="/profile">{t("Profile")}</Link>
               </li>
               <li>
-                <Link to="/stats">Discover</Link>
+                <Link to="/stats">{t("Discover")}</Link>
               </li>
               <li>
-                <Link to="/social">Social</Link>
+                <Link to="/social">{t("Social")}</Link>
               </li>
             </ul>
           </section>
 
-          <section className="footer-col" aria-label="Sources">
-            <h3 className="footer-heading">Sources</h3>
+          <section className="footer-col" aria-label={t("Sources")}>
+            <h3 className="footer-heading">{t("Sources")}</h3>
             <ul className="footer-link-list">
               <li>
                 <a
@@ -371,21 +386,16 @@ function AppShell() {
             </ul>
           </section>
 
-          <section className="footer-col" aria-label="About Opus35">
-            <h3 className="footer-heading">About Opus35</h3>
-            <p className="text-muted footer-text">
-              Classical catalog and private listening journal.
-            </p>
-            <p className="text-muted footer-text">
-              Source data may vary by provider and can be incomplete for some
-              works.
-            </p>
+          <section className="footer-col" aria-label={t("About Opus35")}>
+            <h3 className="footer-heading">{t("About Opus35")}</h3>
+            <p className="text-muted footer-text">{t("Classical catalog and private listening journal.")}</p>
+            <p className="text-muted footer-text">{t("Source data may vary by provider and can be incomplete for some works.")}</p>
           </section>
         </div>
 
-        <div className="footer-bottom-bar" aria-label="Footer utility links">
+        <div className="footer-bottom-bar" aria-label={t("Footer utility links")}>
           <div className="footer-bottom-links">
-            <Link to="/profile">My Profile</Link>
+            <Link to="/profile">{t("My Profile")}</Link>
           </div>
           <p className="footer-copyright">
             © {new Date().getFullYear()} Opus35

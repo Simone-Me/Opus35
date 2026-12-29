@@ -1,6 +1,5 @@
-import { format } from "date-fns";
 import { useEffect, useMemo, useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import CategoryModal from "../components/CategoryModal";
 import {
   CATEGORIES,
@@ -8,7 +7,7 @@ import {
   PROFILE_TABS,
 } from "../lib/categories";
 import { getConcertCompanions } from "../lib/companions";
-import { getConcerts } from "../lib/concerts";
+import { getConcerts, getConcertStatus } from "../lib/concerts";
 import {
   getUserLogs,
   removeConcert,
@@ -20,6 +19,7 @@ import {
   insertProfileNote,
 } from "../services/noteService";
 import { saveCategoryWithInvites } from "../services/socialService";
+import { formatDay, msg, t } from "../lib/i18n";
 
 const NOTE_MAX_LENGTH = 500;
 
@@ -27,14 +27,28 @@ function getComposerName(work) {
   const composer = work?.composers;
 
   if (Array.isArray(composer)) {
-    return composer[0]?.name || "Unknown composer";
+    return composer[0]?.name || t("Unknown composer");
   }
 
-  return composer?.name || "Unknown composer";
+  return composer?.name || t("Unknown composer");
+}
+
+const STATUS_LABELS = {
+  scheduled: msg("Scheduled"),
+  toConfirm: msg("To confirm"),
+};
+
+function getRowLabel(row) {
+  return (
+    (row.category === "heard" && STATUS_LABELS[getConcertStatus(row.details)]) ||
+    CATEGORIES[row.category]?.label ||
+    row.category
+  );
 }
 
 function ProfilePage() {
-  const { user, social, journalVersion } = useOutletContext();
+  const { user, social, journalVersion, refreshEvenings } =
+    useOutletContext();
   const [logs, setLogs] = useState([]);
   const [notes, setNotes] = useState([]);
   const [noteDraft, setNoteDraft] = useState("");
@@ -90,16 +104,23 @@ function ProfilePage() {
 
     logs.forEach((log) => {
       const categories = log.categories || [];
+      // Scheduled concerts are saved in the "heard" category.
+      const tabCategory = activeTab === "scheduled" ? "heard" : activeTab;
       const scopedCategories =
         activeTab === "all"
           ? categories
-          : categories.filter((category) => category === activeTab);
+          : categories.filter((category) => category === tabCategory);
 
       scopedCategories.forEach((category) => {
         // One row per concert, one row for every other category.
         const entries =
           category === "heard"
-            ? getConcerts(log)
+            ? getConcerts(log).filter((concert) => {
+                const isAttended = getConcertStatus(concert) === "attended";
+                return (
+                  activeTab === "all" || isAttended === (activeTab === "heard")
+                );
+              })
             : [log.details?.[category] || {}];
 
         entries.forEach((details, index) => {
@@ -116,6 +137,12 @@ function ProfilePage() {
         });
       });
     });
+
+    if (activeTab === "scheduled") {
+      return expandedRows.sort((left, right) =>
+        (left.details.date || "").localeCompare(right.details.date || ""),
+      );
+    }
 
     return expandedRows.sort(
       (left, right) =>
@@ -161,7 +188,7 @@ function ProfilePage() {
           category: row.category,
         });
       }
-      await refreshLogs();
+      await Promise.all([refreshLogs(), refreshEvenings()]);
     } catch (deleteError) {
       setError(deleteError.message);
     }
@@ -190,7 +217,11 @@ function ProfilePage() {
         initialValues: {},
       });
       setError(inviteError);
-      await Promise.all([refreshLogs(), social.refresh()]);
+      await Promise.all([
+        refreshLogs(),
+        social.refresh(),
+        refreshEvenings(),
+      ]);
     } catch (saveError) {
       setError(saveError.message);
     }
@@ -206,12 +237,12 @@ function ProfilePage() {
     const normalizedNote = noteDraft.trim();
 
     if (!normalizedNote) {
-      setError("Write a note before saving.");
+      setError(t("Write a note before saving."));
       return;
     }
 
     if (normalizedNote.length > NOTE_MAX_LENGTH) {
-      setError("Note must be 500 characters or fewer.");
+      setError(t("Note must be 500 characters or fewer."));
       return;
     }
 
@@ -250,7 +281,7 @@ function ProfilePage() {
 
   function getDetailsPreview(row) {
     if (!DETAILED_CATEGORIES.includes(row.category)) {
-      return "Flag only";
+      return t("Flag only");
     }
 
     const details = row.details || {};
@@ -259,7 +290,9 @@ function ProfilePage() {
       .filter(
         ([key, value]) => key !== "id" && typeof value === "string" && value,
       )
-      .map(([, value]) => value)
+      .map(([key, value]) =>
+        key.toLowerCase().includes("date") ? formatDay(value) : value,
+      )
       .slice(0, 3);
 
     if (row.category === "heard") {
@@ -269,16 +302,16 @@ function ProfilePage() {
         details.date,
       ).map(
         (item) =>
-          `@${item.other_username}${item.status === "pending" ? " (waiting)" : ""}`,
+          `@${item.other_username}${item.status === "pending" ? t(" (waiting)") : ""}`,
       );
 
       if (companions.length > 0) {
-        values.push(`with ${companions.join(", ")}`);
+        values.push(t("with {names}", { names: companions.join(", ") }));
       }
     }
 
     if (values.length === 0) {
-      return "No details yet";
+      return t("No details yet");
     }
 
     return values.join(" · ");
@@ -287,10 +320,8 @@ function ProfilePage() {
   if (!user) {
     return (
       <main className="page">
-        <h1>User profile</h1>
-        <p className="text-muted">
-          Sign in to inspect and edit your marked pieces.
-        </p>
+        <h1>{t("User profile")}</h1>
+        <p className="text-muted">{t("Sign in to inspect and edit your marked pieces.")}</p>
       </main>
     );
   }
@@ -299,14 +330,18 @@ function ProfilePage() {
     <main className="page">
       <div className="page-header">
         <div>
-          <h1>User profile</h1>
-          <p className="text-muted">
-            Inspect your pieces by tab and edit each category entry.
-          </p>
+          <h1>{t("User profile")}</h1>
+          <p className="text-muted">{t("Inspect your pieces by tab and edit each category entry.")}</p>
         </div>
       </div>
 
-      <div className="tab-row" role="tablist" aria-label="Profile categories">
+      <p>
+        <Link className="btn btn-small" to="/import">
+          {t("Import concerts")}
+        </Link>
+      </p>
+
+      <div className="tab-row" role="tablist" aria-label={t("Profile categories")}>
         {PROFILE_TABS.map((tab) => (
           <button
             key={tab.key}
@@ -315,25 +350,23 @@ function ProfilePage() {
             role="tab"
             aria-selected={activeTab === tab.key}
           >
-            {tab.label}
+            {t(tab.label)}
           </button>
         ))}
       </div>
 
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error">{t(error)}</div>}
 
       {activeTab === "notes" ? (
         <section className="profile-notes-section">
-          <h2>Personal notes</h2>
-          <p className="text-muted">
-            Add quick private notes (up to 500 characters).
-          </p>
+          <h2>{t("Personal notes")}</h2>
+          <p className="text-muted">{t("Add quick private notes (up to 500 characters).")}</p>
 
           <form className="profile-note-form" onSubmit={handleAddNote}>
             <textarea
               className="textarea"
               maxLength={NOTE_MAX_LENGTH}
-              placeholder="Write your note here"
+              placeholder={t("Write your note here")}
               value={noteDraft}
               onChange={(event) => setNoteDraft(event.target.value)}
             />
@@ -346,7 +379,7 @@ function ProfilePage() {
                 type="submit"
                 disabled={isSavingNote}
               >
-                {isSavingNote ? "Saving..." : "Add note"}
+                {isSavingNote ? t("Saving...") : t("Add note")}
               </button>
             </div>
           </form>
@@ -357,7 +390,7 @@ function ProfilePage() {
               <div className="skeleton skeleton-line" />
             </div>
           ) : notes.length === 0 ? (
-            <p className="text-muted">No personal notes yet.</p>
+            <p className="text-muted">{t("No personal notes yet.")}</p>
           ) : (
             <ul className="profile-notes-list">
               {notes.map((note) => (
@@ -365,15 +398,13 @@ function ProfilePage() {
                   <p>{note.note}</p>
                   <div className="profile-note-meta">
                     <span className="text-muted">
-                      Updated {format(new Date(note.updated_at), "yyyy-MM-dd")}
+                      {t("Updated {date}", { date: formatDay(note.updated_at) })}
                     </span>
                     <button
                       className="btn btn-small"
                       onClick={() => handleDeleteNote(note.id)}
                       type="button"
-                    >
-                      Delete note
-                    </button>
+                    >{t("Delete note")}</button>
                   </div>
                 </li>
               ))}
@@ -390,22 +421,22 @@ function ProfilePage() {
         <table className="table">
           <thead>
             <tr>
-              <th>Work</th>
-              <th>Composer</th>
-              <th>Category</th>
-              <th>Details</th>
-              <th>Updated</th>
-              <th>Actions</th>
+              <th>{t("Work")}</th>
+              <th>{t("Composer")}</th>
+              <th>{t("Category")}</th>
+              <th>{t("Details")}</th>
+              <th>{t("Updated")}</th>
+              <th>{t("Actions")}</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => (
               <tr key={row.id}>
-                <td>{row.work?.title || "Untitled work"}</td>
+                <td>{row.work?.title || t("Untitled work")}</td>
                 <td>{getComposerName(row.work)}</td>
-                <td>{CATEGORIES[row.category]?.label || row.category}</td>
+                <td>{t(getRowLabel(row))}</td>
                 <td>{getDetailsPreview(row)}</td>
-                <td>{format(new Date(row.updatedAt), "yyyy-MM-dd")}</td>
+                <td>{formatDay(row.updatedAt)}</td>
                 <td>
                   <div className="table-actions">
                     {DETAILED_CATEGORIES.includes(row.category) && (
@@ -420,17 +451,13 @@ function ProfilePage() {
                             initialValues: row.details || {},
                           })
                         }
-                      >
-                        Edit
-                      </button>
+                      >{t("Edit")}</button>
                     )}
 
                     <button
                       className="btn btn-small"
                       onClick={() => handleDelete(row)}
-                    >
-                      Delete
-                    </button>
+                    >{t("Delete")}</button>
                   </div>
                 </td>
               </tr>
@@ -438,9 +465,7 @@ function ProfilePage() {
 
             {rows.length === 0 && (
               <tr>
-                <td colSpan={6} className="text-muted">
-                  No entries in this tab yet.
-                </td>
+                <td colSpan={6} className="text-muted">{t("No entries in this tab yet.")}</td>
               </tr>
             )}
           </tbody>

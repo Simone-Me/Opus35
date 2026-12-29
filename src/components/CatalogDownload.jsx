@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { downloadFullCatalog, removeLocalCatalog } from "../services/catalogService";
+import { t } from "../lib/i18n";
 
 function CatalogDownload({ downloadedCount, totalCount, onChange }) {
   const [progress, setProgress] = useState(null);
@@ -35,8 +36,8 @@ function CatalogDownload({ downloadedCount, totalCount, onChange }) {
     <div className="catalog-download">
       <span className="text-muted">
         {progress !== null
-          ? `Downloading... ${Math.round(progress * 100)}%`
-          : `${downloadedCount} of ${totalCount} composers on this device.`}
+          ? t("Downloading... {percent}%", { percent: Math.round(progress * 100) })
+          : t("{done} of {total} composers on this device.", { done: downloadedCount, total: totalCount })}
       </span>
       {!isComplete && totalCount > 0 && (
         <button
@@ -44,19 +45,15 @@ function CatalogDownload({ downloadedCount, totalCount, onChange }) {
           className="btn btn-small"
           disabled={progress !== null}
           onClick={handleDownload}
-        >
-          Download all works
-        </button>
+        >{t("Download all works")}</button>
       )}
       {downloadedCount > 0 && progress === null && (
         <button
           type="button"
           className="btn btn-small"
-          title="Frees space on this device. Your journal is not touched."
+          title={t("Frees space on this device. Your journal is not touched.")}
           onClick={handleRemove}
-        >
-          Remove downloads
-        </button>
+        >{t("Remove downloads")}</button>
       )}
       {error && <div className="alert error">{error}</div>}
     </div>

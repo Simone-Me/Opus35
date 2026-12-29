@@ -37,7 +37,8 @@ For each product change (UI, behavior, data model, security, migrations, or depl
 - `/composer/:composerId`: Composer profile, biography, works, user categories
 - `/zibaldone`: Flat index of all works with search/filter/sort/pagination
 - `/profile`: User log entries by tab/category, edit and delete
-- `/stats`: User analytics from heard logs
+- `/import`: Import concerts from copied text, files or photos
+- `/stats`: User analytics from attended concerts
 - `/social`: Username, user search, shared concerts
 - `/auth`: Email/password auth (login, signup, reset, signout)
 
@@ -45,6 +46,7 @@ Main menu labels in UI:
 
 - `Composers`, `Zibaldone`, `Profile`, `Discover`, `Social`
 - On phones the full header scrolls away and becomes a one-line bar with app name, notifications and burger menu
+- Language menu: English, French, Italian, Spanish (starts in the browser language, choice kept on the device)
 - Logged-in state shows `Logout` with double-click confirmation (instead of an `Auth` menu item)
 
 ### Page behavior
@@ -102,13 +104,27 @@ Main menu labels in UI:
 #### Profile
 
 - Shows user logs expanded by category
-- Tabs: `All`, `Heard`, `Favorites`, `Records`, `Alerts`, `Notes`
+- Tabs: `All`, `Attended`, `Scheduled`, `Favorites`, `Records`, `Alerts`, `Notes`
 - For detailed categories (`heard`, `bought`), supports editing category-specific fields
 - Supports category deletion per work
 - Includes personal notes in dedicated `Notes` tab:
   - Add note (max 500 chars)
   - Delete note
   - Full chronological list of saved notes
+
+#### Scheduled concerts
+
+- A concert dated after today is saved with `scheduled: true` and shown as `scheduled`, with the same icon as `attended`
+- Once its day has passed, the bell asks whether the user went: confirm, correct the program, or remove it
+- Works with the same date and place are one question; until confirmed they do not count in the stats
+
+#### Import concerts
+
+- Sources: pasted text, `.csv`/`.tsv`/`.txt`/`.ics` files, screenshots or photos, or by hand. No links.
+- Everything is read in the browser (`src/lib/importer`, plain rules matched with the catalog; Tesseract for photos). Texts, files and photos are never uploaded nor stored
+- Finds date, place, orchestra, conductor, stage director, singers and works; doubts are flagged
+- Review table (cards on phones): edit one concert, change a field of several, remove; only checked concerts are saved, on confirmation
+- Photo reader files are copied from `node_modules` to `public/ocr` before `dev` and `build` and downloaded only when a photo is read
 
 #### Social and notifications
 
@@ -121,7 +137,7 @@ Main menu labels in UI:
 
 #### Stats
 
-- Uses only logs tagged as `heard`
+- Uses only attended concerts (`heard`, not scheduled)
 - Chart 1: top composers by listen count
 - Top-composer chart uses angled x-axis labels so long names stay readable
 - Tooltip styling uses dark theme colors for readability
@@ -412,6 +428,7 @@ If upgrading from an earlier phase, run:
 - `supabase/migrations/20260409_profile_notes.sql`
 - `supabase/migrations/202604100001_composer_notes_daily_recommendations.sql`
 - `supabase/migrations/202612270001_social.sql`
+- `supabase/migrations/202612290001_scheduled_concerts.sql`
 - `supabase/load_catalog.sql` (composers, works and dates, loaded by the database itself)
 
 For password reset, add `<site-url>/auth?mode=recovery` to Supabase → Authentication → URL Configuration → Redirect URLs.
@@ -443,6 +460,16 @@ npm run dev
 ```bash
 npm run build
 ```
+
+### Checks
+
+- `npm run lint`
+- `npm test`: concert importer and scheduled concerts
+- `npm run i18n:check`: every text of the app is in all language files
+
+### Translations
+
+The English text is the key: `t("Save")`. Other languages are in `src/locales/{fr,it,es}.json`. Titles of works and biographies are not translated.
 
 ### Netlify
 
@@ -485,7 +512,8 @@ Secrets tab:
 ```text
 src/
 	components/      UI shell, modal, error boundary
-	lib/             shared constants + Supabase client
+	lib/             shared logic, Supabase client, translations, concert importer
+	locales/         texts in French, Italian, Spanish
 	pages/           route pages
 	services/        data access and mutation logic
 supabase/
