@@ -253,3 +253,8 @@
 - Languages: English, French, Italian and Spanish, with one file per language.
 - Database: accepting an invitation to a future concert saves it as scheduled (`202612290001_scheduled_concerts.sql`).
 - "Heard" is now "Attended"; clearing a field of a concert now really clears it; journals with more than 1000 entries load fully.
+
+## update_n24 (2026-12-29)
+
+- Documentation: README brought in line with the app, with guides for translations, importer rules and publishing, and the known limits.
+- `supabase/rls_test.sql` now acts as a signed-in user and stops at the first failed check. Before, it ran as administrator, which skips every policy, so it could not find a problem.

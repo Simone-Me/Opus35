@@ -8,6 +8,10 @@ It combines:
 - Per-user tagging and notes for works
 - Per-user personal notes in profile (up to 500 characters each)
 - Profile and stats views built from user logs
+- Scheduled concerts, confirmed from the notification bell after their day
+- Import of concerts from text, files and photos, read on the device
+- Concerts shared with other users, with their consent
+- Interface in English, French, Italian and Spanish
 - Lazy biography enrichment from Wikipedia
 
 ## Stack
@@ -16,6 +20,7 @@ It combines:
 - Routing: React Router
 - Backend/Auth/Database: Supabase
 - Charts: Recharts
+- Photo reading: Tesseract.js, in the browser
 - Seed source: OpenOpus API
 - Lazy enrichment source: Wikipedia REST API
 - Hosting: Netlify
@@ -26,6 +31,9 @@ For each product change (UI, behavior, data model, security, migrations, or depl
 
 - Update this file (`README.md`) in the same change.
 - Add one new entry to `news/README_n1.md` with what changed and why.
+- Wrap new texts in `t()` and add them to the three files in `src/locales/`.
+- For a database change, add a file in `supabase/migrations/` and make the same change in `supabase/schema.sql`.
+- Run the checks listed in "Checks" before publishing.
 - Keep route behavior and feature bullets aligned with real app behavior.
 - If a field or UX flow is removed, remove or adjust related documentation immediately.
 
@@ -78,12 +86,12 @@ Main menu labels in UI:
   - `alert` (flag)
 - Includes a `Notes` tab for private per-composer notes (owner-only, max 500 chars)
 - On phones, opening the note icon covers the work text so that all four actions are visible
-- Heard details include a `With` field to invite other users to the concert
-- Heard details include extended vocal data entry:
+- Concert details include a `With` field to invite other users to the concert
+- Concert details include extended vocal data entry:
   - choir/solo mini-grid with multiple lines
   - vocal role selector (`Choir`, `Solo`, `Tenor`, etc.)
   - vocalist/group name input (max 140 chars)
-- Heard/Record place supports selectable defaults and custom typed entries
+- Concert/Record place supports selectable defaults and custom typed entries
 - If biography is missing, lazily invokes Edge Function to fetch Wikipedia summary
 - Biography preview is intentionally short for readability
 - Composer header includes a quick `here` link that jumps to footer contact for missing-artist suggestions
@@ -91,7 +99,6 @@ Main menu labels in UI:
 
 #### Zibaldone
 
-- Loads all works with linked composer metadata
 - Shows the works saved on the device, with a button to download the full catalog
 - Includes one daily random recommendation per signed-in user
 - Reuses the same recommendation until end of day (23:59)
@@ -141,7 +148,7 @@ Main menu labels in UI:
 - Chart 1: top composers by listen count
 - Top-composer chart uses angled x-axis labels so long names stay readable
 - Tooltip styling uses dark theme colors for readability
-- Chart 2: heard logs by year with full epoch buckets (`Medieval`, `Renaissance`, `Baroque`, `Classical`, `Early Romantic`, `Late Romantic`, `Romantic`, `20th Century`, `Post-War`, `21st Century`, `Other`)
+- Chart 2: attended concerts by year with full epoch buckets (`Medieval`, `Renaissance`, `Baroque`, `Classical`, `Early Romantic`, `Late Romantic`, `Romantic`, `20th Century`, `Post-War`, `21st Century`, `Other`)
 - Epoch-by-year chart includes visible legend and distinct color per epoch bucket
 - Epoch tooltip shows only present values (non-zero buckets), with opaque styling for readability
 
@@ -229,14 +236,11 @@ Supabase Edge Function: `supabase/functions/wikipedia-enrichment/index.ts`
   - `portrait_url` only if portrait is currently missing
 - Keeps enrichment non-blocking for UI even when no summary is found
 
-### 6) Composition date enrichment roadmap
+### 6) Composition dates
 
-- OpenOpus does not always include complete publication/composition dates.
-- Recommended enrichment strategy for future implementation:
-  - Search list pages like `List_of_compositions_by_First_Last`.
-  - Parse year/title pairs from Wikipedia list tables.
-  - Match against `works.title` with conservative title normalization.
-  - Only write `publication_year` when confidence is high.
+- OpenOpus provides no dates: `data/work-dates.json` holds the years found so far (about 4,500 of 25,195 works), by OpenOpus work id.
+- Years come from Wikipedia lists and Wikidata, and are kept only when the match is certain. The other works show `TBD`.
+- To add more: run the proposal script below, rebuild the file, then load it with `npm run seed`.
 
 ### 7) Dry-run proposal script for composition years
 
@@ -314,7 +318,7 @@ Schema: `supabase/schema.sql`
 - Unique key: `(user_id, work_id)`
 - `categories text[]` with allowed values enforced by CHECK constraint:
   - `heard`, `favorite`, `bought`, `alert`
-- `details jsonb` for category-specific payloads
+- `details jsonb` for category-specific payloads. Each item of the `details.heard` list has `id`, `date`, `place`, `orchestra`, `conductor`, `stageDirector`, `vocals` (`role`, `name`), `comment`, and `scheduled: true` until a future concert is confirmed
 - `updated_at` maintained by trigger
 
 ### `public.profile_notes`
@@ -364,7 +368,7 @@ UI fallbacks:
 
 - Missing composer epoch: `Unknown period` / `Unknown epoch`
 - Missing portrait: `No portrait` placeholder
-- Missing work genre: `genre n/a` or `Unknown`
+- Missing work genre: `Unknown`
 - Missing composer link in Zibaldone: shows `n/a` instead of button
 
 ### Missing biography
@@ -384,16 +388,17 @@ Example visible message:
 
 ### Auth-dependent pages
 
-- Profile and Stats require signed-in user context
+- Profile, Import, Social and Stats require signed-in user context
 - Without sign-in, pages render guidance instead of private data
 
 ## Security model (RLS)
 
-Defined in `supabase/schema.sql`, validated by `supabase/rls_test.sql`.
+Defined in `supabase/schema.sql`. To verify it, run `supabase/rls_test.sql` in the Supabase SQL editor after any change to tables, policies or functions: it stops at the first failed check and undoes its test data.
 
 - Public read access: `composers`, `works`
-- Owner-only access: `profiles`, `user_logs`, `profile_notes` (select/insert/update/delete)
+- Owner-only access: `user_logs`, `profile_notes` (select/insert/update/delete), `profiles` (no delete)
 - Owner-only access: `composer_notes`, `daily_recommendations` (select/insert/update/delete as needed)
+- `concert_invitations` has no direct access: only functions that check the signed-in user
 - Insert/update checks enforce `auth.uid()` ownership
 
 ## Setup and run
@@ -466,10 +471,26 @@ npm run build
 - `npm run lint`
 - `npm test`: concert importer and scheduled concerts
 - `npm run i18n:check`: every text of the app is in all language files
+- `npm audit`: known security problems in the libraries (`npm audit fix` applies compatible updates)
 
 ### Translations
 
 The English text is the key: `t("Save")`. Other languages are in `src/locales/{fr,it,es}.json`. Titles of works and biographies are not translated.
+
+- New text: write `t("My text")` (`tRich` with elements inside, `msg` for texts defined outside a component), add it to each file, run `npm run i18n:check`.
+- New language: copy a file of `src/locales/`, translate it, add it to `src/lib/i18n.js` (`LANGUAGES` and the file loaders) and to `LANGUAGES` in `scripts/check-translations.mjs`.
+
+### Improving the importer
+
+- Hall, orchestra and role words: `src/lib/importer/fields.js`; other names of composers and works: `aliases.js`; date formats: `dates.js`.
+- When a program is read badly, add its text as a test in `tests/importer.test.mjs`, then fix the rule. `tests/catalog.json` is a small part of the catalog used only by the tests.
+- New photo language: add the `@tesseract.js-data/<code>` package, then the code in `scripts/copy-ocr-assets.mjs` and in `src/pages/ImportPage.jsx`.
+
+### Publishing
+
+1. Run the checks and the build.
+2. Apply new files of `supabase/migrations/` to the live database, before the app that needs them.
+3. Merge into `main`: Netlify builds and publishes the site.
 
 ### Netlify
 
@@ -507,21 +528,34 @@ Secrets tab:
   postgresql://postgres.<project-ref>:<PASSWORD>@aws-0-<region>.pooler.supabase.com:5432/postgres
   ```
 
+## Known limits
+
+- The bell works while the app is open: there are no phone notifications.
+- PDF and Excel files cannot be imported: copy their text, or export to CSV.
+- The importer works by rules. It was tested on sample texts and images, so unusual layouts may need correction in the review list.
+- The review list is lost when the page is closed or the language is changed before saving.
+
 ## Key folders
 
 ```text
+data/              work dates by OpenOpus id
+news/              change notes and date reports
+public/            icons; ocr/ is generated, not in git
 src/
-	components/      UI shell, modal, error boundary
-	lib/             shared logic, Supabase client, translations, concert importer
+	components/      UI shell, modals, bell, pickers
+	hooks/           header, social and scheduled concerts state
+	lib/             shared logic, Supabase client, translations
+	lib/importer/    finds concerts in a text
 	locales/         texts in French, Italian, Spanish
 	pages/           route pages
 	services/        data access and mutation logic
 supabase/
-	schema.sql       full schema + RLS + triggers
+	schema.sql       full schema + RLS + triggers + functions
+	load_catalog.sql loads the catalog from inside the database
 	migrations/      incremental schema changes
-	rls_test.sql     RLS verification checklist
+	rls_test.sql     privacy checks
 	functions/
 		wikipedia-enrichment/
-scripts/
-	seed-openopus.mjs
+scripts/           catalog seed, dates, biographies, translations check, photo reader files
+tests/             importer and scheduled concerts
 ```
