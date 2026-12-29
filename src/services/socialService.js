@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { hasSupabaseCredentials, supabase } from "../lib/supabaseClient";
 import { normalizeUsername } from "../lib/username";
 import { saveConcert, upsertUserLogCategory } from "./logService";
@@ -107,11 +108,11 @@ export async function saveCategoryWithInvites({
         concertDate: details.date,
       });
     } catch (inviteError) {
-      failures.push(`@${invitee.username}: ${inviteError.message}`);
+      failures.push(`@${invitee.username}: ${t(inviteError.message)}`);
     }
   }
 
   return failures.length > 0
-    ? `Concert saved, but some invitations were not sent. ${failures.join(" ")}`
+    ? `${t("Concert saved, but some invitations were not sent.")} ${failures.join(" ")}`
     : "";
 }

@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import UserSearch from "./UserSearch";
+import { t, tRich } from "../lib/i18n";
 
 function CompanionField({
   concertDate,
@@ -15,14 +16,14 @@ function CompanionField({
 
   return (
     <div className="form-field companion-field">
-      <span>With</span>
+      <span>{t("With")}</span>
 
       {(companions.length > 0 || invitees.length > 0) && (
         <div className="companion-chips">
           {companions.map((item) => (
             <span className="companion-chip" key={item.id}>
               @{item.other_username}
-              {item.status === "pending" ? " (waiting)" : ""}
+              {item.status === "pending" ? t(" (waiting)") : ""}
             </span>
           ))}
           {invitees.map((person) => (
@@ -30,7 +31,7 @@ function CompanionField({
               type="button"
               className="companion-chip is-new"
               key={person.id}
-              aria-label={`Do not invite ${person.username}`}
+              aria-label={t("Do not invite {name}", { name: person.username })}
               onClick={() =>
                 onChange(invitees.filter((item) => item.id !== person.id))
               }
@@ -43,15 +44,17 @@ function CompanionField({
 
       {!hasUsername ? (
         <p className="text-muted">
-          <Link to="/social">Choose a username</Link> to add the people who were
-          with you.
+          {tRich(
+            "<link>Choose a username</link> to add the people who were with you.",
+            { link: <Link to="/social" /> },
+          )}
         </p>
       ) : !concertDate ? (
-        <p className="text-muted">Add the date to invite someone.</p>
+        <p className="text-muted">{t("Add the date to invite someone.")}</p>
       ) : (
         <>
           <UserSearch
-            label="Search a username"
+            label={t("Search a username")}
             renderAction={(person) => (
               <button
                 type="button"
@@ -59,13 +62,11 @@ function CompanionField({
                 disabled={takenIds.has(person.id)}
                 onClick={() => onChange([...invitees, person])}
               >
-                {takenIds.has(person.id) ? "Added" : "Add"}
+                {takenIds.has(person.id) ? t("Added") : t("Add")}
               </button>
             )}
           />
-          <p className="text-muted">
-            They receive a request when you save. Your comment is not shared.
-          </p>
+          <p className="text-muted">{t("They receive a request when you save. Your comment is not shared.")}</p>
         </>
       )}
     </div>

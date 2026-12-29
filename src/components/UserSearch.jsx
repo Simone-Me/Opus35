@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { searchUsers } from "../services/socialService";
+import { t } from "../lib/i18n";
 
 const SEARCH_DELAY_MS = 300;
 const MIN_QUERY_LENGTH = 2;
@@ -58,12 +59,12 @@ function UserSearch({ label, renderAction }) {
         }}
       />
 
-      {canSearch && !isReady && <p className="text-muted">Searching...</p>}
+      {canSearch && !isReady && <p className="text-muted">{t("Searching...")}</p>}
       {isReady && result.error && (
-        <div className="alert error">{result.error}</div>
+        <div className="alert error">{t(result.error)}</div>
       )}
       {isReady && !result.error && result.users.length === 0 && (
-        <p className="text-muted">No user found with this name.</p>
+        <p className="text-muted">{t("No user found with this name.")}</p>
       )}
 
       {isReady && result.users.length > 0 && (

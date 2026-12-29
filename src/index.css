@@ -1371,6 +1371,138 @@ textarea {
   }
 }
 
+.active-scheduled {
+  border-style: dashed;
+}
+
+.language-select {
+  width: auto;
+  padding: 0.35rem 0.6rem;
+}
+
+.evening-works {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.evening-editor h3 {
+  margin: 1rem 0 0.5rem;
+  font-size: 1rem;
+}
+
+.evening-picker {
+  margin-top: 0.8rem;
+}
+
+.import-text {
+  min-height: 160px;
+  margin-bottom: 0.6rem;
+}
+
+.social-card .import-other {
+  margin-top: 1.1rem;
+}
+
+.import-sources,
+.import-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.import-bulk {
+  margin-top: 0.8rem;
+}
+
+.import-bulk .select,
+.import-bulk .input {
+  flex: 1 1 160px;
+  width: auto;
+}
+
+.import-language {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.import-language .select {
+  width: auto;
+}
+
+.file-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.file-btn input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.file-btn:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.file-btn.is-disabled {
+  opacity: 0.5;
+}
+
+.import-review {
+  scroll-margin-top: 90px;
+}
+
+.import-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.import-table th,
+.import-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 0.55rem 0.45rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.import-table th {
+  color: var(--text-muted);
+  font-size: 0.84rem;
+}
+
+.import-table input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+
+.import-select-all {
+  display: none;
+}
+
+.import-date {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.import-warning {
+  display: block;
+  margin: 0.3rem 0 0;
+  color: var(--accent);
+  font-size: 0.85rem;
+}
+
+.evening-works .import-warning {
+  display: inline;
+}
+
 @media (max-width: 720px) {
   .app-shell {
     padding: 0.7rem;
@@ -1384,6 +1516,67 @@ textarea {
     display: block;
     overflow-x: auto;
     white-space: nowrap;
+  }
+
+  /* Each concert becomes a card: a wide table is hard to read on a phone. */
+  .import-table,
+  .import-table tbody {
+    display: block;
+  }
+
+  .import-table thead tr,
+  .import-table thead {
+    display: block;
+  }
+
+  .import-table th:not(:first-child) {
+    display: none;
+  }
+
+  .import-table th:first-child {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    border: 0;
+  }
+
+  .import-select-all {
+    display: inline;
+  }
+
+  .import-table tbody tr {
+    display: grid;
+    grid-template-columns: 32px 1fr auto;
+    gap: 0.2rem 0.4rem;
+    border-bottom: 1px solid var(--border);
+    padding: 0.7rem 0.45rem;
+  }
+
+  .import-table tbody td {
+    grid-column: 2 / -1;
+    border: 0;
+    padding: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .import-table tbody td:empty {
+    display: none;
+  }
+
+  .import-table tbody .import-check {
+    grid-area: 1 / 1;
+  }
+
+  .import-table tbody .import-date {
+    grid-area: 1 / 2;
+  }
+
+  .import-table tbody .import-actions {
+    grid-area: 1 / 3;
+  }
+
+  .modal-actions {
+    flex-wrap: wrap;
   }
 
   .composer-profile-head {

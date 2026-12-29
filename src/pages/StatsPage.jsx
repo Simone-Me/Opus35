@@ -10,8 +10,9 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { getConcerts } from "../lib/concerts";
+import { getConcerts, getConcertStatus } from "../lib/concerts";
 import { getUserLogs } from "../services/logService";
+import { t } from "../lib/i18n";
 
 const EPOCH_SERIES = [
   { key: "Medieval", color: "#6f7f95" },
@@ -189,7 +190,7 @@ function ChartTooltip({ active, payload, label, hideZeroValues = false }) {
 }
 
 function StatsPage() {
-  const { user } = useOutletContext();
+  const { user, journalVersion } = useOutletContext();
   const [logs, setLogs] = useState([]);
   const [error, setError] = useState("");
 
@@ -209,12 +210,14 @@ function StatsPage() {
     }
 
     loadLogs();
-  }, [user?.id]);
+  }, [user?.id, journalVersion]);
 
   const heardLogs = useMemo(
     () =>
       logs.flatMap((log) =>
-        getConcerts(log).map((concert) => ({ ...log, concert })),
+        getConcerts(log)
+          .filter((concert) => getConcertStatus(concert) === "attended")
+          .map((concert) => ({ ...log, concert })),
       ),
     [logs],
   );
@@ -223,7 +226,7 @@ function StatsPage() {
     const composerCounter = new Map();
 
     heardLogs.forEach((log) => {
-      const name = extractComposer(log.works).name || "Unknown";
+      const name = extractComposer(log.works).name || t("Unknown");
       composerCounter.set(name, (composerCounter.get(name) || 0) + 1);
     });
 
@@ -273,8 +276,8 @@ function StatsPage() {
   if (!user) {
     return (
       <main className="page">
-        <h1>Discover</h1>
-        <p className="text-muted">Sign in to see your listening analytics.</p>
+        <h1>{t("Discover")}</h1>
+        <p className="text-muted">{t("Sign in to see your listening analytics.")}</p>
       </main>
     );
   }
@@ -283,23 +286,19 @@ function StatsPage() {
     <main className="page">
       <div className="page-header">
         <div>
-          <h1>Discover</h1>
-          <p className="text-muted">
-            Most listened composers and favorite periods.
-          </p>
+          <h1>{t("Discover")}</h1>
+          <p className="text-muted">{t("Most listened composers and favorite periods.")}</p>
         </div>
       </div>
 
       {error && <div className="alert error">{error}</div>}
 
       {heardLogs.length === 0 ? (
-        <p className="text-muted">
-          No heard logs yet. Mark pieces as heard to populate charts.
-        </p>
+        <p className="text-muted">{t("No attended concerts yet. Mark works as attended to fill the charts.")}</p>
       ) : (
         <section className="chart-grid">
           <article className="chart-card">
-            <h2 className="chart-title">Most listened composers</h2>
+            <h2 className="chart-title">{t("Most listened composers")}</h2>
             <div style={{ width: "100%", height: 280 }}>
               <ResponsiveContainer>
                 <BarChart data={topComposerData}>
@@ -319,19 +318,22 @@ function StatsPage() {
                     wrapperStyle={{ zIndex: 30 }}
                     cursor={{ fill: "rgba(221, 181, 96, 0.12)" }}
                   />
-                  <Bar dataKey="listens" fill="#2a8f6d" />
+                  <Bar dataKey="listens" name={t("Concerts")} fill="#2a8f6d" />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           </article>
 
           <article className="chart-card">
-            <h2 className="chart-title">Epoch breakdown by year</h2>
+            <h2 className="chart-title">{t("Epoch breakdown by year")}</h2>
             <div style={{ width: "100%", height: 280 }}>
               <ResponsiveContainer>
                 <BarChart data={epochData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#2f3a39" />
-                  <XAxis dataKey="year" stroke="#acb9b3" />
+                  <XAxis
+                    dataKey="year"
+                    tickFormatter={(year) => t(year)}
+                    stroke="#acb9b3" />
                   <YAxis stroke="#acb9b3" allowDecimals={false} />
                   <Tooltip
                     content={<ChartTooltip hideZeroValues />}
@@ -343,6 +345,7 @@ function StatsPage() {
                     <Bar
                       key={epoch.key}
                       dataKey={epoch.key}
+                      name={t(epoch.key)}
                       stackId="epochs"
                       fill={epoch.color}
                     />

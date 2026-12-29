@@ -17,10 +17,10 @@ const WORKS_MAX_AGE = 30 * DAY_MS;
 const WORKS_BATCH_SIZE = 1000;
 const COMPOSER_COLUMNS =
   "id,name,complete_name,epoch,birth,death,bio,portrait_url,wikipedia_url";
-const WORK_COLUMNS = "id,title,genre,publication_year,composer_id";
+const WORK_COLUMNS = "id,title,genre,publication_year,popularity,composer_id";
 
 // Supabase returns at most 1000 rows per request (Bach alone has more).
-async function fetchAllRows(buildQuery) {
+export async function fetchAllRows(buildQuery) {
   const rows = [];
 
   while (true) {
@@ -217,4 +217,18 @@ export async function downloadFullCatalog(onProgress) {
 
 export function removeLocalCatalog() {
   return clearLocal();
+}
+
+// Import needs every title. Downloads the catalog only when it is incomplete.
+export async function getFullWorksIndex(onProgress) {
+  const [composers, downloadedIds] = await Promise.all([
+    getComposerCatalog(),
+    getDownloadedComposerIds(),
+  ]);
+
+  if (downloadedIds.length < composers.length) {
+    await downloadFullCatalog(onProgress);
+  }
+
+  return getLocalWorksIndex();
 }

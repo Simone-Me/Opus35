@@ -8,6 +8,7 @@ import {
   getComposerWithWorks,
   getDownloadedComposerIds,
 } from "../services/catalogService";
+import { t } from "../lib/i18n";
 
 function LoadingCatalog() {
   return (
@@ -108,16 +109,14 @@ function BrowsePage() {
     <main className="page">
       <div className="page-header">
         <div>
-          <h1>Composers</h1>
-          <p className="text-muted">
-            Lightweight home view. Open each composer to see full opus details.
-          </p>
+          <h1>{t("Composers")}</h1>
+          <p className="text-muted">{t("Lightweight home view. Open each composer to see full opus details.")}</p>
         </div>
         <label className="search-wrap">
           <input
             className="input"
             type="search"
-            placeholder="Search composer"
+            placeholder={t("Search composer")}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -127,20 +126,18 @@ function BrowsePage() {
       {error && <div className="alert error">{error}</div>}
 
       <div className="filter-chip-row">
-        <span className="text-muted">Epoch</span>
+        <span className="text-muted">{t("Epoch")}</span>
         <button
           className={`chip ${epochFilter === "all" ? "active" : ""}`}
           onClick={() => setEpochFilter("all")}
-        >
-          All
-        </button>
+        >{t("All")}</button>
         {availableEpochs.map((epoch) => (
           <button
             key={epoch}
             className={`chip ${epochFilter === epoch ? "active" : ""}`}
             onClick={() => setEpochFilter(epoch)}
           >
-            {epoch}
+            {t(epoch)}
           </button>
         ))}
       </div>
@@ -151,7 +148,7 @@ function BrowsePage() {
         onChange={refreshDownloaded}
       />
 
-      <p className="text-muted">{filteredCatalog.length} composers found.</p>
+      <p className="text-muted">{t("{count} composers found.", { count: filteredCatalog.length })}</p>
 
       {isLoading ? (
         <LoadingCatalog />
@@ -165,8 +162,8 @@ function BrowsePage() {
               <div className="composer-card-main">
                 <h2 className="composer-title">{composer.name}</h2>
                 <p className="composer-meta">
-                  {composer.epoch || "Unknown period"}
-                  {downloadedIds.has(composer.id) && " · on this device"}
+                  {t(composer.epoch || "Unknown period")}
+                  {downloadedIds.has(composer.id) && ` · ${t("on this device")}`}
                 </p>
               </div>
 
@@ -175,8 +172,8 @@ function BrowsePage() {
                   <button
                     type="button"
                     className="btn"
-                    aria-label={`Download all works by ${composer.name}`}
-                    title="Download all works on this device"
+                    aria-label={t("Download all works by {name}", { name: composer.name })}
+                    title={t("Download all works on this device")}
                     disabled={downloadingId !== null}
                     onClick={() => handleDownload(composer)}
                   >
@@ -188,7 +185,7 @@ function BrowsePage() {
                   </button>
                 )}
                 <Link
-                  aria-label={`Open ${composer.name} page`}
+                  aria-label={t("Open {name} page", { name: composer.name })}
                   className="btn"
                   to={`/composer/${composer.id}`}
                 >
@@ -204,12 +201,12 @@ function BrowsePage() {
 
           {filteredCatalog.length === 0 && (
             <div className="empty-state-card">
+              <p className="text-muted">{t("No composers match the current filters.")}</p>
               <p className="text-muted">
-                No composers match the current filters.
-              </p>
-              <p className="text-muted">
-                Did you type "{trimmedQuery}" correctly? If this artist is not
-                  present, you can suggest to add it in the contact area.
+                {t(
+                  'Did you type "{query}" correctly? If this artist is not present, you can suggest to add it in the contact area.',
+                  { query: trimmedQuery },
+                )}
               </p>
             </div>
           )}

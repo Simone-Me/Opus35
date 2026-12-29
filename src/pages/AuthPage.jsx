@@ -7,6 +7,7 @@ import {
   USERNAME_HINT,
 } from "../lib/username";
 import { isUsernameAvailable } from "../services/socialService";
+import { getLanguage, t } from "../lib/i18n";
 
 const PASSWORD_MIN_LENGTH = 12;
 const SPECIAL_CHARACTER_REGEX = /[^A-Za-z0-9]/;
@@ -83,18 +84,23 @@ function isEmailRateLimitError(error) {
   );
 }
 
-function getEmailRateLimitMessage(actionLabel, error) {
+function getEmailRateLimitMessage(error) {
   const retryDelayMs = getRetryDelayMsFromMessage(error?.message || "");
   const preciseTimeMessage = retryDelayMs
-    ? ` Come back after ${new Date(
-        Date.now() + retryDelayMs,
-      ).toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      })}.`
-    : " Please come back later.";
+    ? t("Come back after {time}.", {
+        time: new Date(Date.now() + retryDelayMs).toLocaleTimeString(
+          getLanguage(),
+          { hour: "2-digit", minute: "2-digit" },
+        ),
+      })
+    : t("Please come back later.");
 
-  return `Email could not be sent because the Supabase limit (${EMAIL_RATE_LIMIT_PER_HOUR}/hour) was reached while trying to ${actionLabel}.${preciseTimeMessage}`;
+  const reason = t(
+    "The email could not be sent because the limit of {count} per hour was reached.",
+    { count: EMAIL_RATE_LIMIT_PER_HOUR },
+  );
+
+  return `${reason} ${preciseTimeMessage}`;
 }
 
 function AuthPage() {
@@ -146,19 +152,21 @@ function AuthPage() {
       return;
     }
 
-    setMessage("Signed in.");
+    setMessage(t("Signed in."));
   }
 
   function getPasswordError() {
     if (!passwordPolicy.minLengthOk) {
-      return `Password must be at least ${PASSWORD_MIN_LENGTH} characters.`;
+      return t("Password must be at least {count} characters.", {
+        count: PASSWORD_MIN_LENGTH,
+      });
     }
 
     if (!passwordPolicy.specialCharacterOk) {
-      return "Password must contain at least one special character.";
+      return t("Password must contain at least one special character.");
     }
 
-    return passwordPolicy.confirmOk ? "" : "Passwords do not match.";
+    return passwordPolicy.confirmOk ? "" : t("Passwords do not match.");
   }
 
   async function handleUpdatePassword(event) {
@@ -181,7 +189,7 @@ function AuthPage() {
 
     setPassword("");
     setConfirmPassword("");
-    setMessage("Password updated.");
+    setMessage(t("Password updated."));
     setSearchParams({});
   }
 
@@ -191,7 +199,7 @@ function AuthPage() {
     setMessage("");
 
     if (!isValidUsername(username)) {
-      setError(`Username: ${USERNAME_HINT}`);
+      setError(`${t("Username")}: ${t(USERNAME_HINT)}`);
       return;
     }
 
@@ -204,7 +212,7 @@ function AuthPage() {
 
     try {
       if (!(await isUsernameAvailable(username))) {
-        setError("This username is already taken.");
+        setError(t("This username is already taken."));
         return;
       }
     } catch (availabilityError) {
@@ -221,7 +229,7 @@ function AuthPage() {
     if (signUpError) {
       if (isEmailRateLimitError(signUpError)) {
         setError(
-          getEmailRateLimitMessage("send the confirmation email", signUpError),
+          getEmailRateLimitMessage(signUpError),
         );
         return;
       }
@@ -230,7 +238,7 @@ function AuthPage() {
       return;
     }
 
-    setMessage("Sign-up submitted. Check your email for confirmation.");
+    setMessage(t("Sign-up submitted. Check your email for confirmation."));
   }
 
   async function handleResetPassword() {
@@ -245,7 +253,7 @@ function AuthPage() {
     if (resetError) {
       if (isEmailRateLimitError(resetError)) {
         setError(
-          getEmailRateLimitMessage("send the reset password email", resetError),
+          getEmailRateLimitMessage(resetError),
         );
         return;
       }
@@ -254,7 +262,7 @@ function AuthPage() {
       return;
     }
 
-    setMessage("Password reset email sent.");
+    setMessage(t("Password reset email sent."));
   }
 
   async function handleSignOut() {
@@ -265,12 +273,12 @@ function AuthPage() {
       return;
     }
 
-    setMessage("Signed out.");
+    setMessage(t("Signed out."));
   }
 
   const passwordField = (
     <label className="form-field">
-      <span>Password</span>
+      <span>{t("Password")}</span>
       <div className="password-input-row">
         <input
           className="input"
@@ -284,7 +292,7 @@ function AuthPage() {
           type="button"
           onClick={() => setShowPassword((previous) => !previous)}
         >
-          {showPassword ? "Hide" : "Show"}
+          {showPassword ? t("Hide") : t("Show")}
         </button>
       </div>
     </label>
@@ -293,7 +301,7 @@ function AuthPage() {
   const confirmPasswordFields = (
     <>
       <label className="form-field">
-        <span>Confirm password</span>
+        <span>{t("Confirm password")}</span>
         <div className="password-input-row">
           <input
             className="input"
@@ -311,22 +319,22 @@ function AuthPage() {
               setShowConfirmPassword((previous) => !previous)
             }
           >
-            {showConfirmPassword ? "Hide" : "Show"}
+            {showConfirmPassword ? t("Hide") : t("Show")}
           </button>
         </div>
       </label>
 
       <div className="auth-requirements text-muted">
         <div>
-          {passwordPolicy.minLengthOk ? "✓" : "•"} Minimum 12
-          characters
+          {passwordPolicy.minLengthOk ? "✓" : "•"}{" "}
+          {t("Minimum {count} characters", { count: PASSWORD_MIN_LENGTH })}
         </div>
         <div>
-          {passwordPolicy.specialCharacterOk ? "✓" : "•"} At least one
-          special character
+          {passwordPolicy.specialCharacterOk ? "✓" : "•"}{" "}
+          {t("At least one special character")}
         </div>
         <div>
-          {passwordPolicy.confirmOk ? "✓" : "•"} Passwords match
+          {passwordPolicy.confirmOk ? "✓" : "•"} {t("Passwords match")}
         </div>
       </div>
     </>
@@ -336,23 +344,18 @@ function AuthPage() {
 
   return (
     <main className="page">
-      <h1>Auth</h1>
-      <p className="text-muted">Email auth via Supabase.</p>
+      <h1>{t("Auth")}</h1>
+      <p className="text-muted">{t("Email auth via Supabase.")}</p>
 
       {!hasSupabaseCredentials && (
-        <div className="alert">
-          Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env before using
-          auth.
-        </div>
+        <div className="alert">{t("Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env before using auth.")}</div>
       )}
 
       {user ? (
         <div className="alert">
-          Signed in as {user.email}
+          {t("Signed in as {email}", { email: user.email })}
           <div style={{ marginTop: "0.6rem" }}>
-            <button className="btn" onClick={handleSignOut}>
-              Sign out
-            </button>
+            <button className="btn" onClick={handleSignOut}>{t("Sign out")}</button>
           </div>
 
           {isRecovery && (
@@ -360,12 +363,10 @@ function AuthPage() {
               className="form-grid auth-form recovery-form"
               onSubmit={handleUpdatePassword}
             >
-              <h2>Choose a new password</h2>
+              <h2>{t("Choose a new password")}</h2>
               {passwordField}
               {confirmPasswordFields}
-              <button className="btn btn-primary" type="submit">
-                Update password
-              </button>
+              <button className="btn btn-primary" type="submit">{t("Update password")}</button>
             </form>
           )}
         </div>
@@ -375,15 +376,11 @@ function AuthPage() {
             <button
               className={`tab-btn ${mode === "login" ? "active" : ""}`}
               onClick={() => switchMode("login")}
-            >
-              Login
-            </button>
+            >{t("Login")}</button>
             <button
               className={`tab-btn ${mode === "signup" ? "active" : ""}`}
               onClick={() => switchMode("signup")}
-            >
-              Sign up
-            </button>
+            >{t("Sign up")}</button>
           </div>
 
           <form
@@ -391,7 +388,7 @@ function AuthPage() {
             onSubmit={mode === "login" ? handleSignIn : handleSignUp}
           >
             <label className="form-field">
-              <span>Email</span>
+              <span>{t("Email")}</span>
               <input
                 className="input"
                 type="email"
@@ -403,7 +400,7 @@ function AuthPage() {
 
             {mode === "signup" && (
               <label className="form-field">
-                <span>Username</span>
+                <span>{t("Username")}</span>
                 <input
                   className="input"
                   autoCapitalize="none"
@@ -414,7 +411,7 @@ function AuthPage() {
                   required
                 />
                 <span className="text-muted">
-                  Public name. {USERNAME_HINT}
+                  {t("Public name.")} {t(USERNAME_HINT)}
                 </span>
               </label>
             )}
@@ -429,7 +426,7 @@ function AuthPage() {
                 type="submit"
                 disabled={!hasSupabaseCredentials}
               >
-                {mode === "login" ? "Login" : "Sign up"}
+                {mode === "login" ? t("Login") : t("Sign up")}
               </button>
 
               {mode === "login" && (
@@ -438,9 +435,7 @@ function AuthPage() {
                   type="button"
                   onClick={handleResetPassword}
                   disabled={!hasSupabaseCredentials || !email}
-                >
-                  Reset password
-                </button>
+                >{t("Reset password")}</button>
               )}
             </div>
           </form>
@@ -448,7 +443,7 @@ function AuthPage() {
       )}
 
       {message && <div className="alert">{message}</div>}
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error">{t(error)}</div>}
     </main>
   );
 }

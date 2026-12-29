@@ -4,8 +4,10 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App.jsx";
 import ErrorBoundary from "./components/ErrorBoundary";
 import "./index.css";
+import { detectLanguage, setLanguage } from "./lib/i18n";
 
-createRoot(document.getElementById("root")).render(
+function renderApp() {
+  createRoot(document.getElementById("root")).render(
   <StrictMode>
     <ErrorBoundary>
       <BrowserRouter>
@@ -13,4 +15,10 @@ createRoot(document.getElementById("root")).render(
       </BrowserRouter>
     </ErrorBoundary>
   </StrictMode>,
-);
+  );
+}
+
+// If a language file cannot be loaded, the app still opens in English.
+setLanguage(detectLanguage())
+  .catch((loadError) => console.warn("Language unavailable", loadError))
+  .then(renderApp);

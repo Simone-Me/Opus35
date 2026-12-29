@@ -1,24 +1,22 @@
-import { createConcertId, getConcerts } from "../lib/concerts";
+import { applyConcertChange, getConcerts } from "../lib/concerts";
 import { hasSupabaseCredentials, supabase } from "../lib/supabaseClient";
+import { fetchAllRows } from "./catalogService";
 
 export async function getUserLogs(userId) {
   if (!hasSupabaseCredentials || !userId) {
     return [];
   }
 
-  const { data, error } = await supabase
-    .from("user_logs")
-    .select(
-      "id,user_id,work_id,categories,details,created_at,updated_at,works(id,title,genre,composers(id,name,epoch,bio,portrait_url,wikipedia_url))",
-    )
-    .eq("user_id", userId)
-    .order("updated_at", { ascending: false });
-
-  if (error) {
-    throw error;
-  }
-
-  return data || [];
+  return fetchAllRows(() =>
+    supabase
+      .from("user_logs")
+      .select(
+        "id,user_id,work_id,categories,details,created_at,updated_at,works(id,title,genre,composers(id,name,epoch,bio,portrait_url,wikipedia_url))",
+      )
+      .eq("user_id", userId)
+      .order("updated_at", { ascending: false })
+      .order("id", { ascending: true }),
+  );
 }
 
 async function getSingleLog(userId, workId) {
@@ -171,16 +169,14 @@ async function writeConcerts({ userId, workId, concerts }) {
 
 // Adds a concert, or replaces the one with the same id.
 export async function saveConcert({ userId, workId, concert }) {
-  const id = concert.id || createConcertId();
   const existing = getConcerts(await getSingleLog(userId, workId));
+  // The form holds every field, so what was cleared there must disappear.
+  const others = existing.filter((item) => item.id !== concert.id);
 
   await writeConcerts({
     userId,
     workId,
-    concerts: [
-      ...existing.filter((item) => item.id !== id),
-      { ...concert, id },
-    ],
+    concerts: [...others, ...applyConcertChange([], { concert })],
   });
 }
 
@@ -192,4 +188,71 @@ export async function removeConcert({ userId, workId, concertId }) {
     workId,
     concerts: existing.filter((item) => item.id !== concertId),
   });
+}
+
+const SAVE_BATCH_SIZE = 200;
+
+// Many concerts at once, for imports and for the works of one evening.
+// changes: [{ workId, concert }] or [{ workId, removeId }]
+export async function applyConcertChanges({ userId, changes }) {
+  const logs = new Map(
+    (await getUserLogs(userId)).map((log) => [log.work_id, log]),
+  );
+  const byWork = new Map();
+
+  changes.forEach((change) => {
+    const log = logs.get(change.workId);
+    byWork.set(
+      change.workId,
+      applyConcertChange(byWork.get(change.workId) || getConcerts(log), change),
+    );
+  });
+
+  const rows = [];
+  const emptyLogIds = [];
+
+  byWork.forEach((concerts, workId) => {
+    const log = logs.get(workId);
+    const others = (log?.categories || []).filter((item) => item !== "heard");
+    const details = { ...(log?.details || {}) };
+    delete details.heard;
+
+    if (concerts.length === 0 && others.length === 0) {
+      if (log) {
+        emptyLogIds.push(log.id);
+      }
+      return;
+    }
+
+    rows.push({
+      user_id: userId,
+      work_id: workId,
+      categories: concerts.length > 0 ? [...others, "heard"] : others,
+      details: concerts.length > 0 ? { ...details, heard: concerts } : details,
+    });
+  });
+
+  for (let start = 0; start < rows.length; start += SAVE_BATCH_SIZE) {
+    const { error } = await supabase
+      .from("user_logs")
+      .upsert(rows.slice(start, start + SAVE_BATCH_SIZE), {
+        onConflict: "user_id,work_id",
+      });
+
+    if (error) {
+      throw error;
+    }
+  }
+
+  if (emptyLogIds.length > 0) {
+    const { error } = await supabase
+      .from("user_logs")
+      .delete()
+      .in("id", emptyLogIds)
+      .eq("user_id", userId);
+
+    if (error) {
+      throw error;
+    }
+  }
 }
