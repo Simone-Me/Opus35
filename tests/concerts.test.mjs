@@ -174,5 +174,8 @@ test("an identical evening is not asked about, another program is", () => {
   assert.equal(isAlreadySaved({ date: saved.date, place: " mine ", works: [{ workId: "one" }] }, saved), true);
   assert.equal(isAlreadySaved({ date: saved.date, conductor: "Y", works: [{ workId: "one" }] }, saved), false);
   assert.equal(isAlreadySaved(imported, saved), false);
+  const withSoloist = { ...saved, vocals: [{ role: "Piano", name: "New" }] };
+  assert.equal(isAlreadySaved(withSoloist, saved), false);
+  assert.equal(isAlreadySaved(withSoloist, withSoloist), true);
   assert.equal(getSameDayEvenings({ ...imported, date: "2026-01-02" }, [saved]).length, 0);
 });

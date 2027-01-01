@@ -95,6 +95,7 @@ insert into new_works values
   ('Pyotr Ilyich Tchaikovsky', 'Onegin, ballet by John Cranko', 'Ballet', null),
   ('Wolfgang Amadeus Mozart', 'Le Parc, ballet by Angelin Preljocaj', 'Ballet', null),
   ('Jules Massenet', 'L''histoire de Manon, ballet by Kenneth MacMillan', 'Ballet', null),
+  ('Maurice Ravel', 'Oiseaux tristes, for orchestra (arr. Colin Matthews)', 'Orchestral', null),
   ('Claude Debussy', 'Kaguyahime, ballet by Jo Kanamori', 'Ballet', null),
   ('Frédéric Chopin', 'Les Sylphides (Chopiniana), ballet by Michel Fokine', 'Ballet', null),
   ('Frédéric Chopin', 'La dame aux camélias, ballet by John Neumeier', 'Ballet', null),

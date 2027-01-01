@@ -274,3 +274,4 @@
 - Records: a work can have several, each with its format. "Alert" is now "Wishlist".
 - Composers: pages and letters instead of one long list; one download menu instead of a button on every card.
 - Upcoming evenings say how many times a work was already heard; concerts can be exported to CSV.
+- Import: a concert already saved without its soloists is now asked about again when the new source has them. Before, it was taken as complete and they were lost.

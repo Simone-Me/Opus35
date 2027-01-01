@@ -170,9 +170,18 @@ export function getSameDayEvenings(evening, savedEvenings) {
 // Nothing to ask: the saved evening has all the works and details.
 export function isAlreadySaved(evening, saved) {
   const workIds = new Set(saved.works.map((work) => work.workId));
+  const savedNames = new Set(
+    [
+      ...(saved.vocals || []),
+      ...saved.works.flatMap((work) => work.ownVocals || []),
+    ].map((line) => normalize(line.name)),
+  );
 
   return (
     evening.works.length > 0 &&
+    (evening.vocals || []).every((line) =>
+      savedNames.has(normalize(line.name)),
+    ) &&
     evening.works.every((work) => workIds.has(work.workId)) &&
     EVENING_FIELDS.every(
       (field) =>
