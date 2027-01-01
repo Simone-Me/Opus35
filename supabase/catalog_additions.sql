@@ -97,6 +97,8 @@ insert into new_works values
   ('Jules Massenet', 'L''histoire de Manon, ballet by Kenneth MacMillan', 'Ballet', null),
   ('Maurice Ravel', 'Oiseaux tristes, for orchestra (arr. Colin Matthews)', 'Orchestral', null),
   ('Claude Debussy', 'Kaguyahime, ballet by Jo Kanamori', 'Ballet', null),
+  ('George Gershwin', 'Who Cares?, ballet by George Balanchine', 'Ballet', null),
+  ('Gabriel Fauré', 'Élégie, for cello and piano, op. 24', 'Chamber', 1880),
   ('Frédéric Chopin', 'Les Sylphides (Chopiniana), ballet by Michel Fokine', 'Ballet', null),
   ('Frédéric Chopin', 'La dame aux camélias, ballet by John Neumeier', 'Ballet', null),
   ('Frédéric Chopin', 'In the Night, ballet by Jerome Robbins', 'Ballet', null),
