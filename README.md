@@ -90,6 +90,7 @@ Main menu labels in UI:
 - Place, orchestra, conductor, staging and soloist fields list the names already in the journal (most used first, arrow or typing); a name never used before is shown between quotes as new. Logic in `src/lib/suggestions.js`
 - If biography is missing, lazily invokes Edge Function to fetch Wikipedia summary
 - Biography preview is intentionally short for readability
+- Under the composer, links to the next concerts on Bachtrack: anywhere and in the favorite cities of the profile (2 at most, saved in the account metadata). The app only opens the link and reads nothing from Bachtrack, whose `robots.txt` refuses it. Addresses and spellings in `src/lib/bachtrack.js`
 - Composer header includes a quick `here` link that jumps to footer contact for missing-artist suggestions
 - Composer not-found state directs users to the footer contact area to suggest missing artists
 

@@ -6,9 +6,18 @@ import { filterSuggestions } from "../lib/suggestions";
 
 // Text field with the names already used in the journal. The arrow shows them
 // all, typing filters them, and a name never used before is offered as new.
-// "field" is a key of getSuggestions.
-function NameField({ field, label, value, onChange, placeholder, required }) {
-  const names = useSuggestions(field);
+// "field" is a key of getSuggestions; "names" replaces those of the journal.
+function NameField({
+  field,
+  names: ownNames,
+  label,
+  value,
+  onChange,
+  placeholder,
+  required,
+}) {
+  const journalNames = useSuggestions(field);
+  const names = ownNames || journalNames;
   const [isOpen, setIsOpen] = useState(false);
   const [isFiltering, setIsFiltering] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);

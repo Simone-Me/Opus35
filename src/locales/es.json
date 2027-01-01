@@ -474,5 +474,13 @@
  "Write the title of the work.": "Escribe el título de la obra.",
  "Show the list: {label}": "Mostrar la lista: {label}",
  "new": "nuevo",
- "Nothing in your journal yet: type a name.": "Aún no hay nada en tu diario: escribe un nombre."
+ "Nothing in your journal yet: type a name.": "Aún no hay nada en tu diario: escribe un nombre.",
+ "Next concerts on Bachtrack:": "Próximos conciertos en Bachtrack:",
+ "Anywhere": "En todas partes",
+ "+ your city": "+ tu ciudad",
+ "Favorite cities:": "Ciudades favoritas:",
+ "Remove {name}": "Quitar {name}",
+ "+ Add": "+ Añadir",
+ "City": "Ciudad",
+ "Choose or type a city": "Elige o escribe una ciudad"
 }

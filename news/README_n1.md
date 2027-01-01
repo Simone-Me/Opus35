@@ -280,3 +280,4 @@
 
 - Forms: places, orchestras, conductors, staging and soloists are chosen from the names already in the journal, filtered while typing; a new name is shown between quotes. Why: the same hall or artist written in two ways was counted twice.
 - Mobile: the menu button of the one-line bar unfolds the header as it is at the top of the page, instead of opening a different list; scrolling folds it again.
+- Composers: links to the next concerts on Bachtrack, anywhere and in up to two favorite cities chosen in the profile. Why: see where a composer is played next without searching by hand.

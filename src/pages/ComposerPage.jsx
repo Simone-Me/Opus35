@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext, useParams } from "react-router-dom";
 import IconStreamlineUltimateMusicOnOff1 from "~icons/streamline-ultimate/music-on-off-1";
 import CategoryModal from "../components/CategoryModal";
+import EventLinks from "../components/EventLinks";
 import { STICKERS } from "../components/profile/stickers";
 import { getConcerts, getConcertStatus } from "../lib/concerts";
 import { getRecords } from "../lib/records";
@@ -591,6 +592,9 @@ function ComposerPage() {
             composer.name !== composer.complete_name && (
               <p className="text-muted">{t("Listed as {name}", { name: composer.name })}</p>
             )}
+          {composer.role !== "choreographer" && (
+            <EventLinks composer={composer} user={user} />
+          )}
           {composer.wikipedia_url && (
             <p>
               <a href={composer.wikipedia_url} target="_blank" rel="noreferrer">{t("Open Wikipedia source")}</a>

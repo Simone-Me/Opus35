@@ -3,6 +3,7 @@ import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import CategoryModal from "../components/CategoryModal";
 import EveningEditor from "../components/EveningEditor";
 import ArtistsTab from "../components/profile/ArtistsTab";
+import FavoriteCities from "../components/profile/FavoriteCities";
 import EveningsTab from "../components/profile/EveningsTab";
 import NotesTab from "../components/profile/NotesTab";
 import WorksTab from "../components/profile/WorksTab";
@@ -153,6 +154,8 @@ function ProfilePage() {
           {t("Import")}
         </Link>
       </div>
+
+      <FavoriteCities key={user.id} user={user} />
 
       <div
         className="tab-row"

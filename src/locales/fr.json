@@ -474,5 +474,13 @@
  "Write the title of the work.": "Écrivez le titre de l'œuvre.",
  "Show the list: {label}": "Afficher la liste : {label}",
  "new": "nouveau",
- "Nothing in your journal yet: type a name.": "Rien dans votre journal pour l'instant : écrivez un nom."
+ "Nothing in your journal yet: type a name.": "Rien dans votre journal pour l'instant : écrivez un nom.",
+ "Next concerts on Bachtrack:": "Prochains concerts sur Bachtrack :",
+ "Anywhere": "Partout",
+ "+ your city": "+ votre ville",
+ "Favorite cities:": "Villes préférées :",
+ "Remove {name}": "Retirer {name}",
+ "+ Add": "+ Ajouter",
+ "City": "Ville",
+ "Choose or type a city": "Choisissez ou écrivez une ville"
 }

@@ -1719,6 +1719,43 @@ textarea {
   gap: 0.6rem;
 }
 
+.favorite-cities,
+.event-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.7rem;
+}
+
+.favorite-cities {
+  margin-bottom: 0.8rem;
+}
+
+.favorite-cities .companion-chip {
+  cursor: pointer;
+}
+
+.favorite-cities form {
+  flex: 1 1 100%;
+  display: flex;
+  gap: 0.5rem;
+  max-width: 420px;
+}
+
+.favorite-cities .name-field {
+  flex: 1;
+}
+
+.event-links a {
+  padding: 0.2rem 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.event-links a:not(.text-muted) {
+  color: var(--accent);
+}
+
 .sticker-filters {
   margin-top: 0.6rem;
 }
