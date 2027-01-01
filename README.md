@@ -54,7 +54,7 @@ For each product change (UI, behavior, data model, security, migrations, or depl
 Main menu labels in UI:
 
 - `Composers`, `Zibaldone`, `Profile`, `Discover`, `Social`
-- On phones the full header scrolls away and becomes a one-line bar with app name, notifications and burger menu
+- On phones the full header scrolls away and becomes a one-line bar with app name, notifications and burger menu; the menu button unfolds the full header again, until the next scroll
 - Language menu: English, French, Italian, Spanish (starts in the browser language, choice kept on the device)
 - Logged-in state shows `Logout` with double-click confirmation (instead of an `Auth` menu item)
 
@@ -87,7 +87,7 @@ Main menu labels in UI:
 - Concert details include a `With` field to invite other users to the concert
 - Concert details include singers and soloists (voice or instrument, and name) and, in a closed section, stage director, choreographer, dance company, sets, costumes and lighting. The list of fields is in `src/lib/eveningFields.js`
 - A work can have more than one record, each with its format
-- Concert/Record place supports selectable defaults and custom typed entries
+- Place, orchestra, conductor, staging and soloist fields list the names already in the journal (most used first, arrow or typing); a name never used before is shown between quotes as new. Logic in `src/lib/suggestions.js`
 - If biography is missing, lazily invokes Edge Function to fetch Wikipedia summary
 - Biography preview is intentionally short for readability
 - Composer header includes a quick `here` link that jumps to footer contact for missing-artist suggestions
@@ -563,7 +563,7 @@ news/              change notes and date reports
 public/            icons; ocr/ is generated, not in git
 src/
 	components/      UI shell, modals, bell, pickers
-	hooks/           header, social and scheduled concerts state
+	hooks/           header, social, scheduled concerts and suggested names
 	lib/             shared logic, Supabase client, translations
 	lib/importer/    finds concerts in a text
 	locales/         texts in French, Italian, Spanish

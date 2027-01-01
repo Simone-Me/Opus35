@@ -1036,6 +1036,81 @@ textarea {
   gap: 0.3rem;
 }
 
+.name-field {
+  position: relative;
+}
+
+.name-field .input {
+  padding-right: 2.6rem;
+  text-overflow: ellipsis;
+}
+
+.name-field-arrow {
+  -webkit-tap-highlight-color: transparent;
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 2.6rem;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.name-field-arrow svg {
+  transform: rotate(90deg);
+  transition: transform 0.2s ease;
+}
+
+.name-field-arrow.is-open svg {
+  transform: rotate(-90deg);
+}
+
+.name-field-list {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  right: 0;
+  max-height: 230px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 0.25rem;
+  list-style: none;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
+}
+
+.name-field-list li {
+  padding: 0.6rem;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.name-field-list [role="option"] {
+  cursor: pointer;
+}
+
+.name-field-list [role="option"]:hover,
+.name-field-list [aria-selected="true"] {
+  background: var(--accent-soft);
+}
+
+.name-field-list .is-new {
+  color: var(--accent);
+}
+
+.name-field-empty {
+  color: var(--text-muted);
+}
+
 .auth-mode-row {
   margin: 0.6rem 0 0.85rem;
   display: flex;
@@ -1434,7 +1509,8 @@ textarea {
 }
 
 .import-bulk .select,
-.import-bulk .input {
+.import-bulk > .input,
+.import-bulk .name-field {
   flex: 1 1 160px;
   width: auto;
 }
@@ -2047,9 +2123,12 @@ textarea {
     flex: 1 1 100%;
   }
 
-  .topbar.is-compact {
+  .topbar.is-sticky {
     position: sticky;
     top: 0.4rem;
+  }
+
+  .topbar.is-compact {
     padding: 0.5rem 0.8rem;
   }
 
@@ -2058,31 +2137,9 @@ textarea {
     display: none;
   }
 
-  .topbar.is-compact .topbar-tools,
-  .topbar.is-compact .menu-toggle-btn {
+  .topbar.is-sticky .topbar-tools,
+  .topbar.is-sticky .menu-toggle-btn {
     display: inline-flex;
-  }
-
-  .topbar.is-compact.is-menu-open .topbar-menu {
-    display: grid;
-    gap: 0.8rem;
-    position: absolute;
-    top: calc(100% + 0.4rem);
-    left: 0;
-    right: 0;
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    background: var(--bg-panel);
-    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
-    padding: 0.8rem;
-  }
-
-  .topbar.is-compact .nav-links {
-    flex-direction: column;
-  }
-
-  .topbar.is-compact .nav-link {
-    padding: 0.7rem 0.9rem;
   }
 
   /* Opening the note covers the whole row: the title makes room for the

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { formatDay, msg, t } from "../lib/i18n";
 import { CREDIT_FIELDS, STAGING_FIELDS } from "../lib/eveningFields";
 import { getImportKind } from "../lib/importKinds";
+import NameField from "./NameField";
 import SoloistLines from "./SoloistLines";
 import WorkPicker from "./WorkPicker";
 
@@ -133,16 +134,15 @@ function EveningEditor({ evening, title, saveLabel, onSave, onClose }) {
               </div>
             )}
             {fields.map((field) => (
-              <label className="form-field" key={field.name}>
+              <div className="form-field" key={field.name}>
                 <span>{t(field.label)}</span>
-                <input
-                  className="input"
-                  type="text"
-                  maxLength={140}
-                  value={draft[field.name] || ""}
-                  onChange={(event) => update(field.name, event.target.value)}
+                <NameField
+                  field={field.name}
+                  label={t(field.label)}
+                  value={draft[field.name]}
+                  onChange={(name) => update(field.name, name)}
                 />
-              </label>
+              </div>
             ))}
           </div>
 

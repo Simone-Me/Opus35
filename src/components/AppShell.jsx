@@ -11,6 +11,7 @@ import IconMenu from "~icons/streamline-ultimate/navigation-menu-1";
 import { useCatalogNotices } from "../hooks/useCatalogNotices";
 import { useCompactHeader } from "../hooks/useCompactHeader";
 import { useEvenings } from "../hooks/useEvenings";
+import { SuggestionsContext } from "../hooks/useSuggestions";
 import { useSocial } from "../hooks/useSocial";
 import { getContactEmail } from "../lib/contact";
 import { hasSupabaseCredentials, supabase } from "../lib/supabaseClient";
@@ -36,15 +37,20 @@ function AppShell() {
   const [openPanel, setOpenPanel] = useState(null);
   // Changes when a journal entry was added outside of the current page.
   const [journalVersion, setJournalVersion] = useState(0);
+  const closePanel = useCallback(() => setOpenPanel(null), []);
   const location = useLocation();
   const navigate = useNavigate();
   const navigationType = useNavigationType();
-  const { headerRef, isCompact } = useCompactHeader();
-  const social = useSocial(user?.id);
-  const { evenings, refresh: refreshEvenings } = useEvenings(
-    user?.id,
-    journalVersion,
+  const { headerRef, isCompact, isUnfolded } = useCompactHeader(
+    openPanel === "menu",
+    closePanel,
   );
+  const social = useSocial(user?.id);
+  const {
+    evenings,
+    suggestions,
+    refresh: refreshEvenings,
+  } = useEvenings(user?.id, journalVersion);
   const { notices: catalog, refresh: refreshCatalog } = useCatalogNotices(
     user?.id,
   );
@@ -207,209 +213,211 @@ function AppShell() {
   }
 
   return (
-    <div className="app-shell">
-      <header
-        ref={headerRef}
-        className={`topbar ${isCompact ? "is-compact" : ""} ${openPanel === "menu" ? "is-menu-open" : ""}`}
-        onClick={handleHeaderClick}
-      >
-        <div className="topbar-row">
-          <Link className="brand" to="/browse">
-            Opus35
-          </Link>
+    <SuggestionsContext.Provider value={suggestions}>
+      <div className="app-shell">
+        <header
+          ref={headerRef}
+          className={`topbar ${isCompact ? "is-sticky" : ""} ${isCompact && !isUnfolded ? "is-compact" : ""}`}
+          onClick={handleHeaderClick}
+        >
+          <div className="topbar-row">
+            <Link className="brand" to="/browse">
+              Opus35
+            </Link>
 
-          <div className="topbar-menu" id="primary-menu">
-            <nav className="nav-links" aria-label={t("Primary navigation")}>
-              {NAV_ITEMS.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  className={({ isActive }) =>
-                    isActive ? "nav-link active" : "nav-link"
-                  }
-                >
-                  {t(item.label)}
-                </NavLink>
-              ))}
-            </nav>
+            <div className="topbar-menu" id="primary-menu">
+              <nav className="nav-links" aria-label={t("Primary navigation")}>
+                {NAV_ITEMS.map((item) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    className={({ isActive }) =>
+                      isActive ? "nav-link active" : "nav-link"
+                    }
+                  >
+                    {t(item.label)}
+                  </NavLink>
+                ))}
+              </nav>
 
-            <LanguageSelect />
+              <LanguageSelect />
 
-            {isAuthLoading ? (
-              <div className="user-chip">{t("Checking session...")}</div>
-            ) : user?.email ? (
-              <div className="auth-quick-actions">
-                <div className="user-chip">
-                  {social.username ? `@${social.username}` : user.email}
+              {isAuthLoading ? (
+                <div className="user-chip">{t("Checking session...")}</div>
+              ) : user?.email ? (
+                <div className="auth-quick-actions">
+                  <div className="user-chip">
+                    {social.username ? `@${social.username}` : user.email}
+                  </div>
+                  <button
+                    className={`btn btn-small ${isLogoutArmed ? "btn-logout-armed" : ""}`}
+                    onClick={handleLogoutClick}
+                    type="button"
+                  >
+                    {isLogoutArmed ? t("Click again to logout") : t("Logout")}
+                  </button>
                 </div>
-                <button
-                  className={`btn btn-small ${isLogoutArmed ? "btn-logout-armed" : ""}`}
-                  onClick={handleLogoutClick}
-                  type="button"
-                >
-                  {isLogoutArmed ? t("Click again to logout") : t("Logout")}
-                </button>
-              </div>
-            ) : (
-              <div className="auth-quick-actions">
-                <Link className="btn btn-small" to="/auth?mode=login">{t("Login")}</Link>
-                <Link className="btn btn-small" to="/auth?mode=signup">{t("Sign up")}</Link>
-              </div>
-            )}
-          </div>
+              ) : (
+                <div className="auth-quick-actions">
+                  <Link className="btn btn-small" to="/auth?mode=login">{t("Login")}</Link>
+                  <Link className="btn btn-small" to="/auth?mode=signup">{t("Sign up")}</Link>
+                </div>
+              )}
+            </div>
 
-          <div className="topbar-tools">
-            {user && (
-              <NotificationBell
-                userId={user.id}
-                evenings={evenings}
-                invitations={social.invitations}
-                catalog={catalog}
-                onCatalogRefresh={refreshCatalog}
-                isOpen={openPanel === "notifications"}
-                onToggle={() => togglePanel("notifications")}
-                onRefresh={social.refresh}
-                onJournalChange={notifyJournalChange}
-              />
-            )}
-            <button
-              type="button"
-              className="icon-btn menu-toggle-btn"
-              aria-controls="primary-menu"
-              aria-expanded={openPanel === "menu"}
-              aria-label={t("Menu")}
-              onClick={() => togglePanel("menu")}
-            >
-              <IconMenu aria-hidden="true" height="18" width="18" />
-            </button>
-          </div>
-        </div>
-
-        {!hasSupabaseCredentials && (
-          <div className="env-warning">{t("Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env to activate auth and DB.")}</div>
-        )}
-
-        {authError && <div className="alert error">{authError}</div>}
-      </header>
-
-      {social.isLoaded &&
-        !social.username &&
-        location.pathname !== "/social" && (
-          <div className="alert username-prompt">
-            {tRich(
-              "Choose a username so that friends can find you. <link>Choose it now</link>",
-              { link: <Link to="/social" /> },
-            )}
-          </div>
-        )}
-
-      <Outlet
-        context={{
-          user,
-          isAuthLoading,
-          social,
-          journalVersion,
-          notifyJournalChange,
-          refreshEvenings,
-          refreshCatalog,
-        }}
-      />
-
-      <footer className="app-footer" aria-label={t("App and sources")}>
-        <div className="footer-top-grid">
-          <section
-            id="footer-contact"
-            className="footer-col"
-            aria-label={t("Contact and suggestions")}
-          >
-            <h3 className="footer-heading">{t("Contact")}</h3>
-            <p className="footer-contact-text">{t("Contact us, suggest an artist, report a bug, ask a question or make a donation:")}</p>
-            <div className="footer-email-row">
-              <span className="footer-email-value">{contactEmail}</span>
+            <div className="topbar-tools">
+              {user && (
+                <NotificationBell
+                  userId={user.id}
+                  evenings={evenings}
+                  invitations={social.invitations}
+                  catalog={catalog}
+                  onCatalogRefresh={refreshCatalog}
+                  isOpen={openPanel === "notifications"}
+                  onToggle={() => togglePanel("notifications")}
+                  onRefresh={social.refresh}
+                  onJournalChange={notifyJournalChange}
+                />
+              )}
               <button
                 type="button"
-                className="footer-copy-btn"
-                aria-label={t("Copy contact email")}
-                onClick={handleCopyContactEmail}
+                className="icon-btn menu-toggle-btn"
+                aria-controls="primary-menu"
+                aria-expanded={openPanel === "menu"}
+                aria-label={t("Menu")}
+                onClick={() => togglePanel("menu")}
               >
-                <svg
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                  width="14"
-                  height="14"
-                >
-                  <path
-                    d="M9 9h10v12H9zM5 3h10v4H7v10H5z"
-                    fill="currentColor"
-                  />
-                </svg>
+                <IconMenu aria-hidden="true" height="18" width="18" />
               </button>
             </div>
-            {copyNotice && <p className="footer-copy-notice">{copyNotice}</p>}
-          </section>
-
-          <section className="footer-col" aria-label={t("Navigation")}>
-            <h3 className="footer-heading">{t("Navigation")}</h3>
-            <ul className="footer-link-list">
-              <li>
-                <Link to="/browse">{t("Composers")}</Link>
-              </li>
-              <li>
-                <Link to="/zibaldone">{t("Zibaldone")}</Link>
-              </li>
-              <li>
-                <Link to="/profile">{t("Profile")}</Link>
-              </li>
-              <li>
-                <Link to="/stats">{t("Discover")}</Link>
-              </li>
-              <li>
-                <Link to="/social">{t("Social")}</Link>
-              </li>
-            </ul>
-          </section>
-
-          <section className="footer-col" aria-label={t("Sources")}>
-            <h3 className="footer-heading">{t("Sources")}</h3>
-            <ul className="footer-link-list">
-              <li>
-                <a
-                  href="https://openopus.org/"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  OpenOpus API
-                </a>
-              </li>
-              <li>
-                <a
-                  href="https://en.wikipedia.org/wiki/Main_Page"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Wikipedia
-                </a>
-              </li>
-            </ul>
-          </section>
-
-          <section className="footer-col" aria-label={t("About Opus35")}>
-            <h3 className="footer-heading">{t("About Opus35")}</h3>
-            <p className="text-muted footer-text">{t("Classical catalog and private listening journal.")}</p>
-            <p className="text-muted footer-text">{t("Source data may vary by provider and can be incomplete for some works.")}</p>
-          </section>
-        </div>
-
-        <div className="footer-bottom-bar" aria-label={t("Footer utility links")}>
-          <div className="footer-bottom-links">
-            <Link to="/profile">{t("My Profile")}</Link>
           </div>
-          <p className="footer-copyright">
-            © {new Date().getFullYear()} Opus35
-          </p>
-        </div>
-      </footer>
-    </div>
+
+          {!hasSupabaseCredentials && (
+            <div className="env-warning">{t("Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env to activate auth and DB.")}</div>
+          )}
+
+          {authError && <div className="alert error">{authError}</div>}
+        </header>
+
+        {social.isLoaded &&
+          !social.username &&
+          location.pathname !== "/social" && (
+            <div className="alert username-prompt">
+              {tRich(
+                "Choose a username so that friends can find you. <link>Choose it now</link>",
+                { link: <Link to="/social" /> },
+              )}
+            </div>
+          )}
+
+        <Outlet
+          context={{
+            user,
+            isAuthLoading,
+            social,
+            journalVersion,
+            notifyJournalChange,
+            refreshEvenings,
+            refreshCatalog,
+          }}
+        />
+
+        <footer className="app-footer" aria-label={t("App and sources")}>
+          <div className="footer-top-grid">
+            <section
+              id="footer-contact"
+              className="footer-col"
+              aria-label={t("Contact and suggestions")}
+            >
+              <h3 className="footer-heading">{t("Contact")}</h3>
+              <p className="footer-contact-text">{t("Contact us, suggest an artist, report a bug, ask a question or make a donation:")}</p>
+              <div className="footer-email-row">
+                <span className="footer-email-value">{contactEmail}</span>
+                <button
+                  type="button"
+                  className="footer-copy-btn"
+                  aria-label={t("Copy contact email")}
+                  onClick={handleCopyContactEmail}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    width="14"
+                    height="14"
+                  >
+                    <path
+                      d="M9 9h10v12H9zM5 3h10v4H7v10H5z"
+                      fill="currentColor"
+                    />
+                  </svg>
+                </button>
+              </div>
+              {copyNotice && <p className="footer-copy-notice">{copyNotice}</p>}
+            </section>
+
+            <section className="footer-col" aria-label={t("Navigation")}>
+              <h3 className="footer-heading">{t("Navigation")}</h3>
+              <ul className="footer-link-list">
+                <li>
+                  <Link to="/browse">{t("Composers")}</Link>
+                </li>
+                <li>
+                  <Link to="/zibaldone">{t("Zibaldone")}</Link>
+                </li>
+                <li>
+                  <Link to="/profile">{t("Profile")}</Link>
+                </li>
+                <li>
+                  <Link to="/stats">{t("Discover")}</Link>
+                </li>
+                <li>
+                  <Link to="/social">{t("Social")}</Link>
+                </li>
+              </ul>
+            </section>
+
+            <section className="footer-col" aria-label={t("Sources")}>
+              <h3 className="footer-heading">{t("Sources")}</h3>
+              <ul className="footer-link-list">
+                <li>
+                  <a
+                    href="https://openopus.org/"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    OpenOpus API
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="https://en.wikipedia.org/wiki/Main_Page"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Wikipedia
+                  </a>
+                </li>
+              </ul>
+            </section>
+
+            <section className="footer-col" aria-label={t("About Opus35")}>
+              <h3 className="footer-heading">{t("About Opus35")}</h3>
+              <p className="text-muted footer-text">{t("Classical catalog and private listening journal.")}</p>
+              <p className="text-muted footer-text">{t("Source data may vary by provider and can be incomplete for some works.")}</p>
+            </section>
+          </div>
+
+          <div className="footer-bottom-bar" aria-label={t("Footer utility links")}>
+            <div className="footer-bottom-links">
+              <Link to="/profile">{t("My Profile")}</Link>
+            </div>
+            <p className="footer-copyright">
+              © {new Date().getFullYear()} Opus35
+            </p>
+          </div>
+        </footer>
+      </div>
+    </SuggestionsContext.Provider>
   );
 }
 

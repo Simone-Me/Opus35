@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import EveningEditor from "../components/EveningEditor";
+import NameField from "../components/NameField";
 import MissingWorks from "../components/MissingWorks";
 import SameDayChoice from "../components/SameDayChoice";
 import {
@@ -623,15 +624,25 @@ function ImportPage() {
                     </option>
                   ))}
                 </select>
-              ) : <input
-                className="input"
-                aria-label={t("New value")}
-                maxLength={140}
-                required
-                type={bulkField === "date" ? "date" : "text"}
-                value={bulkValue}
-                onChange={(event) => setBulkValue(event.target.value)}
-              />}
+              ) : bulkField === "date" ? (
+                <input
+                  className="input"
+                  aria-label={t("New value")}
+                  required
+                  type="date"
+                  value={bulkValue}
+                  onChange={(event) => setBulkValue(event.target.value)}
+                />
+              ) : (
+                <NameField
+                  key={bulkField}
+                  field={bulkField}
+                  label={t("New value")}
+                  required
+                  value={bulkValue}
+                  onChange={setBulkValue}
+                />
+              )}
               <button type="submit" className="btn">
                 {t("Apply")}
               </button>

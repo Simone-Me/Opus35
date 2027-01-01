@@ -14,6 +14,11 @@ export function getArtistKey(name) {
     .trim();
 }
 
+// The single people in a field: "Yuja Wang (Piano), Klaus Mäkelä" gives two.
+export function getNames(value, isGroup) {
+  return splitNames(value, isGroup).map(cleanName);
+}
+
 const cleanName = (name) => name.replace(/\s*\([^)]*\)/g, "").trim();
 
 function splitNames(value, isGroup) {

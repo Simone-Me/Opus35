@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { getEveningsToConfirm } from "../lib/concerts";
+import { getSuggestions } from "../lib/suggestions";
 import { getUserLogs } from "../services/logService";
+
+const EMPTY = { userId: null, evenings: [], suggestions: {} };
 
 // Scheduled concerts whose day has passed, waiting for "did you go?". Checked
 // at start, when the journal changes and when the user comes back to the app.
+// The same read gives the names that the forms suggest.
 export function useEvenings(userId, journalVersion) {
-  const [state, setState] = useState({ userId: null, evenings: [] });
+  const [state, setState] = useState(EMPTY);
 
   const refresh = useCallback(async () => {
     if (!userId) {
@@ -14,7 +18,11 @@ export function useEvenings(userId, journalVersion) {
 
     try {
       const logs = await getUserLogs(userId);
-      setState({ userId, evenings: getEveningsToConfirm(logs) });
+      setState({
+        userId,
+        evenings: getEveningsToConfirm(logs),
+        suggestions: getSuggestions(logs),
+      });
     } catch (loadError) {
       console.warn("Unable to check scheduled concerts", loadError);
     }
@@ -34,8 +42,8 @@ export function useEvenings(userId, journalVersion) {
       document.removeEventListener("visibilitychange", refreshIfVisible);
   }, [refresh, journalVersion]);
 
-  return {
-    evenings: userId && state.userId === userId ? state.evenings : [],
-    refresh,
-  };
+  const { evenings, suggestions } =
+    userId && state.userId === userId ? state : EMPTY;
+
+  return { evenings, suggestions, refresh };
 }

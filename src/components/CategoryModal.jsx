@@ -1,23 +1,24 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import IconStreamlineUltimateArrowButtonRight1 from "~icons/streamline-ultimate/arrow-button-right-1";
 import { getConcertCompanions } from "../lib/companions";
 import { getConcertStatus } from "../lib/concerts";
 import { MUSIC_FIELDS, STAGING_FIELDS } from "../lib/eveningFields";
 import { RECORD_FORMATS } from "../lib/records";
 import CompanionField from "./CompanionField";
+import NameField from "./NameField";
 import SoloistLines from "./SoloistLines";
 import { formatDay, msg, t } from "../lib/i18n";
 
-const DEFAULT_PLACE_OPTIONS = ["Philharmonie de Paris", "Opera de Paris"];
+const PLACE_FIELD = { name: "place", label: msg("Place") };
 const FORM_FIELDS = {
   heard: [],
   bought: [
     { name: "format", label: msg("Format"), type: "format" },
     { name: "dateBought", label: msg("Date acquired"), type: "date" },
     { name: "recordingDate", label: msg("Recording date"), type: "date" },
-    { name: "place", label: msg("Place"), type: "place" },
-    { name: "conductor", label: msg("Director"), type: "text" },
-    { name: "orchestra", label: msg("Orchestra"), type: "text" },
+    { name: "place", label: msg("Place"), type: "name" },
+    { name: "conductor", label: msg("Director"), type: "name" },
+    { name: "orchestra", label: msg("Orchestra"), type: "name" },
     { name: "comment", label: msg("Record / comment"), type: "textarea" },
   ],
 };
@@ -35,7 +36,6 @@ function CategoryModalForm({
   onSave,
   onRemove,
   canRemove = false,
-  placeOptions = [],
   invitations = [],
   hasUsername = false,
 }) {
@@ -49,20 +49,27 @@ function CategoryModalForm({
     STAGING_FIELDS.some((field) => values[field.name]),
   );
   const [isCommentOpen, setIsCommentOpen] = useState(Boolean(values.comment));
-  const fields = useMemo(() => FORM_FIELDS[category] || [], [category]);
-  const mergedPlaceOptions = useMemo(
-    () =>
-      Array.from(new Set([...DEFAULT_PLACE_OPTIONS, ...placeOptions])).sort(
-        (left, right) => left.localeCompare(right),
-      ),
-    [placeOptions],
-  );
+  const fields = FORM_FIELDS[category] || [];
 
   function updateValue(name, value) {
     setValues((previous) => ({
       ...previous,
       [name]: value,
     }));
+  }
+
+  function renderNameField({ name, label }) {
+    return (
+      <div className="form-field" key={name}>
+        <span>{t(label)}</span>
+        <NameField
+          field={name}
+          label={t(label)}
+          value={values[name]}
+          onChange={(value) => updateValue(name, value)}
+        />
+      </div>
+    );
   }
 
   async function handleSubmit(event) {
@@ -108,35 +115,7 @@ function CategoryModalForm({
                 )}
               </label>
 
-              <label className="form-field">
-                <span>{t("Place")}</span>
-                <input
-                  className="input"
-                  list="heard-place-options"
-                  value={values.place || ""}
-                  onChange={(event) => updateValue("place", event.target.value)}
-                  placeholder={t("Choose or type a place")}
-                />
-                <datalist id="heard-place-options">
-                  {mergedPlaceOptions.map((place) => (
-                    <option key={place} value={place} />
-                  ))}
-                </datalist>
-              </label>
-
-              {MUSIC_FIELDS.map((field) => (
-                <label className="form-field" key={field.name}>
-                  <span>{t(field.label)}</span>
-                  <input
-                    className="input"
-                    type="text"
-                    value={values[field.name] || ""}
-                    onChange={(event) =>
-                      updateValue(field.name, event.target.value)
-                    }
-                  />
-                </label>
-              ))}
+              {[PLACE_FIELD, ...MUSIC_FIELDS].map(renderNameField)}
 
               <div className="form-field heard-choir-field">
                 <span>{t("Singers and soloists")}</span>
@@ -178,19 +157,7 @@ function CategoryModalForm({
 
                 {isStagingOpen && (
                   <div className="form-grid">
-                    {STAGING_FIELDS.map((field) => (
-                      <label className="form-field" key={field.name}>
-                        <span>{t(field.label)}</span>
-                        <input
-                          className="input"
-                          type="text"
-                          value={values[field.name] || ""}
-                          onChange={(event) =>
-                            updateValue(field.name, event.target.value)
-                          }
-                        />
-                      </label>
-                    ))}
+                    {STAGING_FIELDS.map(renderNameField)}
                   </div>
                 )}
               </div>
@@ -226,61 +193,48 @@ function CategoryModalForm({
             </div>
           ) : (
             <div className="form-grid">
-              {fields.map((field) => (
-                <label className="form-field" key={field.name}>
-                  <span>{t(field.label)}</span>
-                  {field.type === "textarea" ? (
-                    <textarea
-                      className="textarea"
-                      value={values[field.name] || ""}
-                      onChange={(event) =>
-                        updateValue(field.name, event.target.value)
-                      }
-                    />
-                  ) : field.type === "format" ? (
-                    <select
-                      className="select"
-                      value={values.format || ""}
-                      onChange={(event) =>
-                        updateValue("format", event.target.value)
-                      }
-                    >
-                      <option value="">{t("Not specified")}</option>
-                      {RECORD_FORMATS.map((format) => (
-                        <option key={format} value={format}>
-                          {t(format)}
-                        </option>
-                      ))}
-                    </select>
-                  ) : field.type === "place" ? (
-                    <>
-                      <input
-                        className="input"
-                        list={`${category}-place-options`}
+              {fields.map((field) =>
+                field.type === "name" ? (
+                  renderNameField(field)
+                ) : (
+                  <label className="form-field" key={field.name}>
+                    <span>{t(field.label)}</span>
+                    {field.type === "textarea" ? (
+                      <textarea
+                        className="textarea"
                         value={values[field.name] || ""}
                         onChange={(event) =>
                           updateValue(field.name, event.target.value)
                         }
-                        placeholder={t("Choose or type a place")}
                       />
-                      <datalist id={`${category}-place-options`}>
-                        {mergedPlaceOptions.map((place) => (
-                          <option key={place} value={place} />
+                    ) : field.type === "format" ? (
+                      <select
+                        className="select"
+                        value={values.format || ""}
+                        onChange={(event) =>
+                          updateValue("format", event.target.value)
+                        }
+                      >
+                        <option value="">{t("Not specified")}</option>
+                        {RECORD_FORMATS.map((format) => (
+                          <option key={format} value={format}>
+                            {t(format)}
+                          </option>
                         ))}
-                      </datalist>
-                    </>
-                  ) : (
-                    <input
-                      className="input"
-                      type={field.type}
-                      value={values[field.name] || ""}
-                      onChange={(event) =>
-                        updateValue(field.name, event.target.value)
-                      }
-                    />
-                  )}
-                </label>
-              ))}
+                      </select>
+                    ) : (
+                      <input
+                        className="input"
+                        type={field.type}
+                        value={values[field.name] || ""}
+                        onChange={(event) =>
+                          updateValue(field.name, event.target.value)
+                        }
+                      />
+                    )}
+                  </label>
+                ),
+              )}
             </div>
           )}
 

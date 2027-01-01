@@ -275,3 +275,8 @@
 - Composers: pages and letters instead of one long list; one download menu instead of a button on every card.
 - Upcoming evenings say how many times a work was already heard; concerts can be exported to CSV.
 - Import: a concert already saved without its soloists is now asked about again when the new source has them. Before, it was taken as complete and they were lost.
+
+## update_n27 (2027-01-01)
+
+- Forms: places, orchestras, conductors, staging and soloists are chosen from the names already in the journal, filtered while typing; a new name is shown between quotes. Why: the same hall or artist written in two ways was counted twice.
+- Mobile: the menu button of the one-line bar unfolds the header as it is at the top of the page, instead of opening a different list; scrolling folds it again.

@@ -296,20 +296,6 @@ function ComposerPage() {
     return map;
   }, [logs]);
 
-  const placeOptions = useMemo(() => {
-    const values = new Set(["Philharmonie de Paris", "Opera de Paris"]);
-
-    logs.forEach((log) => {
-      [...getConcerts(log), ...getRecords(log)].forEach(({ place }) => {
-        if (place) {
-          values.add(place);
-        }
-      });
-    });
-
-    return Array.from(values).sort((left, right) => left.localeCompare(right));
-  }, [logs]);
-
   const availableGenres = useMemo(() => {
     const values = new Set();
 
@@ -943,7 +929,6 @@ function ComposerPage() {
         entries={(modalState.category === "bought" ? getRecords : getConcerts)(
           workLogLookup.get(modalState.workId),
         )}
-        placeOptions={placeOptions}
         onClose={() =>
           setModalState({
             isOpen: false,

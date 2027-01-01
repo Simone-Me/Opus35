@@ -53,7 +53,6 @@
  "Concert details": "Détails du concert",
  "Record details": "Détails du disque",
  "Future date: it is saved as scheduled. The day after, the bell asks you to confirm it.": "Date future : le concert est enregistré comme « prévu ». Le lendemain, la cloche vous demande de le confirmer.",
- "Choose or type a place": "Choisissez ou écrivez un lieu",
  "Name(s) of singer, soloist, or choir": "Nom(s) du chanteur, du soliste ou du chœur",
  "Remove": "Retirer",
  "Stage director": "Mise en scène",
@@ -472,5 +471,8 @@
  "Only the creator of the app can do this.": "Seul le créateur de l'app peut le faire.",
  "This request already has an answer.": "Cette demande a déjà une réponse.",
  "Write the composer and the title.": "Écrivez le compositeur et le titre.",
- "Write the title of the work.": "Écrivez le titre de l'œuvre."
+ "Write the title of the work.": "Écrivez le titre de l'œuvre.",
+ "Show the list: {label}": "Afficher la liste : {label}",
+ "new": "nouveau",
+ "Nothing in your journal yet: type a name.": "Rien dans votre journal pour l'instant : écrivez un nom."
 }

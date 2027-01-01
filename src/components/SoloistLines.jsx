@@ -1,5 +1,6 @@
 import { SOLOIST_ROLES } from "../lib/eveningFields";
 import { t } from "../lib/i18n";
+import NameField from "./NameField";
 
 // lines: [{ role, name }]
 function SoloistLines({ lines, onChange }) {
@@ -27,14 +28,12 @@ function SoloistLines({ lines, onChange }) {
               </option>
             ))}
           </select>
-          <input
-            className="input"
-            maxLength={140}
-            aria-label={t("Name(s) of singer, soloist, or choir")}
+          <NameField
+            field="vocals"
+            label={t("Name(s) of singer, soloist, or choir")}
             placeholder={t("Name(s) of singer, soloist, or choir")}
-            type="text"
-            value={line.name || ""}
-            onChange={(event) => update(index, { name: event.target.value })}
+            value={line.name}
+            onChange={(name) => update(index, { name })}
           />
           <button
             className="btn btn-small"
