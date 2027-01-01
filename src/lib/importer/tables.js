@@ -35,7 +35,7 @@ function splitRow(line, delimiter) {
 }
 
 // A list exported from a spreadsheet: the first row names the columns.
-// Returns [{ date, preset, lines }], or null when the text is not such a list.
+// Returns [{ date, preset, composer, work, lines }], or null when the text is not such a list.
 export function readTable(text) {
   const lines = text.split(/\r?\n/).filter((line) => line.trim());
   const delimiter = ["\t", ";", ","].find(
@@ -68,6 +68,8 @@ export function readTable(text) {
     return {
       date: date || "",
       preset,
+      composer,
+      work,
       lines: [[composer, work].filter(Boolean).join(": ")].filter(Boolean),
     };
   });

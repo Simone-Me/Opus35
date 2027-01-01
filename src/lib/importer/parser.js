@@ -322,13 +322,26 @@ export function parseConcerts(text, matcher, today) {
   if (rows) {
     const readDates = createDateReader(text, today);
     return mergeSameEvening(
-      rows.map(({ date, preset, lines }, index) => {
+      rows.map(({ date, preset, composer, work, lines }, index) => {
         const found = date ? readDates(date) : null;
-        return readEvent(
-          { dates: found?.dates || [], isYearGuessed: Boolean(found?.isYearGuessed), preset, lines },
+        const exact =
+          composer && work ? matcher.findExact(composer, work) : undefined;
+        const event = readEvent(
+          { dates: found?.dates || [], isYearGuessed: Boolean(found?.isYearGuessed), preset, lines: exact ? [] : lines },
           matcher,
           index,
         );
+
+        if (exact) {
+          event.works.push({
+            workId: exact.id,
+            title: exact.title,
+            composerName: exact.composer.name,
+            isSure: true,
+          });
+        }
+
+        return event;
       }),
     );
   }

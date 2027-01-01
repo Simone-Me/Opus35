@@ -72,12 +72,12 @@ function getComposerName(work) {
 }
 
 // All works heard on the same day in the same place are one evening.
-export function getEveningsToConfirm(logs, today = toDayKey()) {
+function groupEvenings(logs, isWanted) {
   const evenings = new Map();
 
   logs.forEach((log) => {
     getConcerts(log).forEach((concert) => {
-      if (getConcertStatus(concert, today) !== "toConfirm") {
+      if (!isWanted(concert)) {
         return;
       }
 
@@ -102,6 +102,46 @@ export function getEveningsToConfirm(logs, today = toDayKey()) {
   );
 }
 
+export function getEveningsToConfirm(logs, today = toDayKey()) {
+  return groupEvenings(
+    logs,
+    (concert) => getConcertStatus(concert, today) === "toConfirm",
+  );
+}
+
+export function getSavedEvenings(logs) {
+  return groupEvenings(logs, (concert) => Boolean(concert.date));
+}
+
+const normalize = (value) => (value || "").trim().toLowerCase();
+
+// Saved evenings of the day of an imported one, the most similar first.
+export function getSameDayEvenings(evening, savedEvenings) {
+  const workIds = new Set(evening.works.map((work) => work.workId));
+  const getScore = (saved) =>
+    saved.works.filter((work) => workIds.has(work.workId)).length * 2 +
+    (normalize(saved.place) === normalize(evening.place) ? 1 : 0);
+
+  return savedEvenings
+    .filter((saved) => evening.date && saved.date === evening.date)
+    .sort((left, right) => getScore(right) - getScore(left));
+}
+
+// Nothing to ask: the saved evening has all the works and details.
+export function isAlreadySaved(evening, saved) {
+  const workIds = new Set(saved.works.map((work) => work.workId));
+
+  return (
+    evening.works.length > 0 &&
+    evening.works.every((work) => workIds.has(work.workId)) &&
+    EVENING_FIELDS.every(
+      (field) =>
+        !normalize(evening[field]) ||
+        normalize(evening[field]) === normalize(saved[field]),
+    )
+  );
+}
+
 function withoutEmpty(concert) {
   return Object.fromEntries(
     Object.entries(concert).filter(
@@ -112,6 +152,7 @@ function withoutEmpty(concert) {
 
 // Next list of concerts of one work.
 // change: { removeId } or { concert }. A concert with an id replaces that one.
+// With isCompletion the saved details win and only the empty ones are filled.
 // Without an id it is added, or completes the one already saved for that day.
 export function applyConcertChange(concerts, change, today = toDayKey()) {
   if (change.removeId) {
@@ -122,9 +163,15 @@ export function applyConcertChange(concerts, change, today = toDayKey()) {
   const sameId = concert.id && concerts.find((item) => item.id === concert.id);
 
   if (sameId) {
-    return concerts.map((item) =>
-      item === sameId ? withScheduledFlag({ ...item, ...concert }, today) : item,
-    );
+    return concerts.map((item) => {
+      if (item !== sameId) {
+        return item;
+      }
+
+      return change.isCompletion
+        ? { ...concert, ...withoutEmpty(item) }
+        : withScheduledFlag({ ...item, ...concert }, today);
+    });
   }
 
   const sameDay =
@@ -162,4 +209,53 @@ export function getEveningChanges(evening, previousWorks = []) {
       concert: { ...shared, ...(work.concertId ? { id: work.concertId } : {}) },
     })),
   ];
+}
+
+// What to do with an imported evening when that day already has a saved one:
+// - "update": keep the saved evening, add the missing details and works
+// - "replace": the saved evening becomes the imported one
+// - "both": save the imported evening next to it
+export function getSameDayChanges(evening, saved, action) {
+  if (action === "both") {
+    return getEveningChanges({
+      ...evening,
+      works: evening.works.map((work) => ({
+        ...work,
+        concertId: createConcertId(),
+      })),
+    });
+  }
+
+  const concertIds = new Map(
+    saved.works.map((work) => [work.workId, work.concertId]),
+  );
+  const works = evening.works.map((work) => ({
+    ...work,
+    concertId: concertIds.get(work.workId),
+  }));
+
+  if (action === "replace") {
+    return getEveningChanges({ ...evening, works }, saved.works).map((change) =>
+      change.concert
+        ? { ...change, concert: { vocals: [], ...change.concert } }
+        : change,
+    );
+  }
+
+  const workIds = new Set(works.map((work) => work.workId));
+  const merged = {
+    ...evening,
+    works: [
+      ...works,
+      ...saved.works.filter((work) => !workIds.has(work.workId)),
+    ],
+  };
+  EVENING_FIELDS.forEach((field) => {
+    merged[field] = saved[field] || evening[field];
+  });
+
+  return getEveningChanges(merged).map((change) => ({
+    ...change,
+    isCompletion: true,
+  }));
 }

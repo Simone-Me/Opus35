@@ -5,6 +5,10 @@ import {
   getConcertStatus,
   getEveningChanges,
   getEveningsToConfirm,
+  getSameDayChanges,
+  getSameDayEvenings,
+  getSavedEvenings,
+  isAlreadySaved,
   withScheduledFlag,
 } from "../src/lib/concerts.js";
 
@@ -87,4 +91,88 @@ test("correcting an evening keeps comments, removes and adds works", () => {
   assert.equal(saved.comment, "Mine");
   assert.equal(saved.place, "New hall");
   assert.equal(saved.scheduled, undefined);
+});
+
+const savedLogs = [
+  {
+    work_id: "one",
+    categories: ["heard"],
+    details: {
+      heard: [{ id: "a", date: "2026-01-01", place: "Mine", comment: "Great", vocals: [{ name: "Z" }] }],
+    },
+    works: { title: "One", composers: { name: "X" } },
+  },
+  {
+    work_id: "two",
+    categories: ["heard"],
+    details: { heard: [{ id: "b", date: "2026-01-01", place: "Mine" }] },
+    works: { title: "Two", composers: { name: "X" } },
+  },
+];
+
+// Concerts of each work after saving an imported evening.
+function importOn(action, evening) {
+  const [saved] = getSameDayEvenings(evening, getSavedEvenings(savedLogs));
+  const result = Object.fromEntries(
+    savedLogs.map((log) => [log.work_id, log.details.heard]),
+  );
+  getSameDayChanges(evening, saved, action).forEach((change) => {
+    result[change.workId] = applyConcertChange(
+      result[change.workId] || [],
+      change,
+      TODAY,
+    );
+  });
+  return result;
+}
+
+const imported = {
+  date: "2026-01-01",
+  place: "Other",
+  conductor: "Y",
+  vocals: [],
+  works: [{ workId: "one" }, { workId: "three" }],
+};
+
+test("same day, update: saved details win, missing ones and works are added", () => {
+  const { one, two, three } = importOn("update", imported);
+
+  assert.equal(one.length, 1);
+  assert.equal(one[0].place, "Mine");
+  assert.equal(one[0].conductor, "Y");
+  assert.equal(one[0].comment, "Great");
+  assert.equal(one[0].vocals.length, 1);
+  assert.equal(two[0].conductor, "Y");
+  assert.equal(three[0].place, "Mine");
+});
+
+test("same day, replace: the saved evening becomes the imported one", () => {
+  const { one, two, three } = importOn("replace", imported);
+
+  assert.equal(one.length, 1);
+  assert.equal(one[0].id, "a");
+  assert.equal(one[0].place, "Other");
+  assert.equal(one[0].comment, "Great");
+  assert.deepEqual(one[0].vocals, []);
+  assert.deepEqual(two, []);
+  assert.equal(three[0].place, "Other");
+});
+
+test("same day, keep both: nothing saved is touched", () => {
+  const { one, two, three } = importOn("both", imported);
+
+  assert.deepEqual(one[0], savedLogs[0].details.heard[0]);
+  assert.equal(one.length, 2);
+  assert.equal(one[1].place, "Other");
+  assert.equal(two.length, 1);
+  assert.equal(three.length, 1);
+});
+
+test("an identical evening is not asked about, another program is", () => {
+  const [saved] = getSavedEvenings(savedLogs);
+
+  assert.equal(isAlreadySaved({ date: saved.date, place: " mine ", works: [{ workId: "one" }] }, saved), true);
+  assert.equal(isAlreadySaved({ date: saved.date, conductor: "Y", works: [{ workId: "one" }] }, saved), false);
+  assert.equal(isAlreadySaved(imported, saved), false);
+  assert.equal(getSameDayEvenings({ ...imported, date: "2026-01-02" }, [saved]).length, 0);
 });

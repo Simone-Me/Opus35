@@ -329,5 +329,15 @@ export function createMatcher(works) {
     };
   }
 
-  return { findComposers, matchWork };
+  // A row that already holds a title of the catalog needs no guess.
+  function findExact(composerName, title) {
+    const name = fold(composerName).trim();
+    const wanted = fold(title).trim();
+    const composer = [...composers.values()].find(
+      (item) => item.key === name || fold(item.complete_name) === name,
+    );
+    return composer?.works.find((work) => fold(work.title).trim() === wanted);
+  }
+
+  return { findComposers, findExact, matchWork };
 }

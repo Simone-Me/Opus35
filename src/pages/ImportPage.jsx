@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import EveningEditor from "../components/EveningEditor";
-import { getConcerts, getConcertStatus, getEveningChanges } from "../lib/concerts";
+import SameDayChoice from "../components/SameDayChoice";
+import {
+  getConcertStatus,
+  getEveningChanges,
+  getSameDayChanges,
+  getSameDayEvenings,
+  getSavedEvenings,
+  isAlreadySaved,
+} from "../lib/concerts";
+import { SAME_DAY_ACTIONS } from "../lib/sameDayActions";
 import { formatDay, getLanguage, msg, t, tRich } from "../lib/i18n";
 import { findConcerts, readPhotos } from "../services/importService";
 import { applyConcertChanges, getUserLogs } from "../services/logService";
@@ -33,13 +42,8 @@ const EMPTY_EVENING = {
   unknown: [],
 };
 
-function getWarnings(evening, savedDays) {
+function getWarnings(evening, { isSaved }) {
   const doubtful = evening.works.filter((work) => work.isSure === false).length;
-  const isSaved =
-    evening.works.length > 0 &&
-    evening.works.every((work) =>
-      savedDays.has(`${work.workId}|${evening.date}`),
-    );
 
   return [
     isSaved && t("Already in your journal"),
@@ -58,6 +62,23 @@ function canSave(evening) {
   return Boolean(evening.date) && evening.works.length > 0;
 }
 
+// What the journal already has on the day of an evening, and the choice made.
+// A choice is forgotten when the date changes: it was about another day.
+function getSameDay(evening, savedEvenings) {
+  const options = getSameDayEvenings(evening, savedEvenings || []);
+  const isSaved = options.some((saved) => isAlreadySaved(evening, saved));
+  const choice =
+    evening.choice?.date === evening.date ? evening.choice : undefined;
+
+  return {
+    options,
+    isSaved,
+    isAsked: options.length > 0 && !isSaved,
+    action: choice?.action || "",
+    target: options.find((saved) => saved.id === choice?.targetId) || options[0],
+  };
+}
+
 function ImportPage() {
   const { user, journalVersion, notifyJournalChange } = useOutletContext();
   const [text, setText] = useState("");
@@ -68,7 +89,8 @@ function ImportPage() {
   );
   const [evenings, setEvenings] = useState([]);
   const [checkedIds, setCheckedIds] = useState(() => new Set());
-  const [savedDays, setSavedDays] = useState(() => new Set());
+  // null until the journal is loaded.
+  const [savedEvenings, setSavedEvenings] = useState(null);
   const [editing, setEditing] = useState(null);
   const [bulkField, setBulkField] = useState("place");
   const [bulkValue, setBulkValue] = useState("");
@@ -85,17 +107,7 @@ function ImportPage() {
     }
 
     getUserLogs(user.id)
-      .then((logs) =>
-        setSavedDays(
-          new Set(
-            logs.flatMap((log) =>
-              getConcerts(log).map(
-                (concert) => `${log.work_id}|${concert.date}`,
-              ),
-            ),
-          ),
-        ),
-      )
+      .then((logs) => setSavedEvenings(getSavedEvenings(logs)))
       .catch((loadError) => setError(loadError.message));
   }, [user?.id, journalVersion]);
 
@@ -103,7 +115,20 @@ function ImportPage() {
     () => evenings.filter((evening) => checkedIds.has(evening.id)),
     [evenings, checkedIds],
   );
-  const savable = checked.filter(canSave);
+  const sameDays = useMemo(
+    () =>
+      new Map(
+        evenings.map((evening) => [
+          evening.id,
+          getSameDay(evening, savedEvenings),
+        ]),
+      ),
+    [evenings, savedEvenings],
+  );
+  const complete = checked.filter(canSave);
+  const asked = complete.filter((evening) => sameDays.get(evening.id).isAsked);
+  const waiting = asked.filter((evening) => !sameDays.get(evening.id).action);
+  const savable = complete.filter((evening) => !waiting.includes(evening));
 
   async function run(label, action) {
     setBusy(label);
@@ -146,9 +171,7 @@ function ImportPage() {
             .filter(
               (evening) =>
                 canSave(evening) &&
-                !evening.works.every((work) =>
-                  savedDays.has(`${work.workId}|${evening.date}`),
-                ),
+                !getSameDay(evening, savedEvenings).isSaved,
             )
             .map((evening) => evening.id),
         ]),
@@ -239,6 +262,26 @@ function ImportPage() {
     setBulkValue("");
   }
 
+  function choose(ids, choice) {
+    setEvenings((previous) =>
+      previous.map((evening) =>
+        ids.includes(evening.id)
+          ? {
+              ...evening,
+              choice: { ...evening.choice, ...choice, date: evening.date },
+            }
+          : evening,
+      ),
+    );
+  }
+
+  function getChanges(evening) {
+    const { isAsked, target, action } = sameDays.get(evening.id);
+    return isAsked
+      ? getSameDayChanges(evening, target, action)
+      : getEveningChanges(evening);
+  }
+
   function removeChecked() {
     setEvenings((previous) =>
       previous.filter((evening) => !checkedIds.has(evening.id)),
@@ -250,7 +293,7 @@ function ImportPage() {
     run(t("Saving..."), async () => {
       await applyConcertChanges({
         userId: user.id,
-        changes: savable.flatMap((evening) => getEveningChanges(evening)),
+        changes: savable.flatMap(getChanges),
       });
 
       const savedIds = new Set(savable.map((evening) => evening.id));
@@ -260,7 +303,7 @@ function ImportPage() {
       const remaining = evenings.filter((evening) => !savedIds.has(evening.id));
 
       setEvenings(remaining);
-      setCheckedIds(new Set());
+      setCheckedIds(new Set(waiting.map((evening) => evening.id)));
       setText("");
       setMessage(
         t("Saved in your journal: {count}. Scheduled: {scheduled}.", {
@@ -404,7 +447,8 @@ function ImportPage() {
             </thead>
             <tbody>
               {evenings.map((evening) => {
-                const warnings = getWarnings(evening, savedDays);
+                const sameDay = sameDays.get(evening.id);
+                const warnings = getWarnings(evening, sameDay);
                 return (
                   <tr key={evening.id}>
                     <td className="import-check">
@@ -439,6 +483,13 @@ function ImportPage() {
                       </ul>
                       {warnings.length > 0 && (
                         <p className="import-warning">{warnings.join(" · ")}</p>
+                      )}
+                      {sameDay.isAsked && (
+                        <SameDayChoice
+                          name={evening.id}
+                          {...sameDay}
+                          onChoose={(choice) => choose([evening.id], choice)}
+                        />
                       )}
                     </td>
                     <td className="import-actions">
@@ -493,11 +544,45 @@ function ImportPage() {
             </form>
           )}
 
-          {checked.length > savable.length && (
+          {asked.length > 1 && (
+            <div className="import-bulk">
+              <span>
+                {t("For all {count} selected concerts on a day you already have:", {
+                  count: asked.length,
+                })}
+              </span>
+              {SAME_DAY_ACTIONS.map(({ value, label }) => (
+                <button
+                  key={value}
+                  type="button"
+                  className="btn btn-small"
+                  onClick={() =>
+                    choose(
+                      asked.map((evening) => evening.id),
+                      { action: value },
+                    )
+                  }
+                >
+                  {t(label)}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {waiting.length > 0 && (
+            <p className="import-warning">
+              {t(
+                "Choose what to do with the concerts on a day you already have: {count} still to choose. Until then they are not saved.",
+                { count: waiting.length },
+              )}
+            </p>
+          )}
+
+          {checked.length > complete.length && (
             <p className="import-warning">
               {t(
                 "Selected concerts without a date or a work are not saved: {count}.",
-                { count: checked.length - savable.length },
+                { count: checked.length - complete.length },
               )}
             </p>
           )}
@@ -514,7 +599,7 @@ function ImportPage() {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={Boolean(busy) || savable.length === 0}
+              disabled={Boolean(busy) || !savedEvenings || savable.length === 0}
               onClick={handleSave}
             >
               {t("Add to my journal: {count}", { count: savable.length })}

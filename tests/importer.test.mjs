@@ -227,3 +227,12 @@ test("one-line lists: names without a label are guessed and flagged", () => {
   assert.equal(third.conductor, "Klaus Mäkelä");
   assert.equal(third.isNameGuessed, false);
 });
+
+test("exact catalog titles in a table give that work only", () => {
+  const titles = (composer, work) =>
+    parse(`Date;Composer;Work\n2025-01-25;${composer};${work}`).flatMap((event) => event.titles);
+
+  // "WWV 86" is shared by the four operas of the Ring.
+  assert.deepEqual(titles("Wagner", "Das Rheingold, WWV 86a"), ["Wagner: Das Rheingold"]);
+  assert.deepEqual(titles("Richard Wagner", "Die Walküre, WWV 86b"), ["Wagner: Die Walküre"]);
+});

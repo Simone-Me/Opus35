@@ -131,6 +131,8 @@ Main menu labels in UI:
 - Everything is read in the browser (`src/lib/importer`, plain rules matched with the catalog; Tesseract for photos). Texts, files and photos are never uploaded nor stored
 - Finds date, place, orchestra, conductor, stage director, singers and works; doubts are flagged
 - Review table (cards on phones): edit one concert, change a field of several, remove; only checked concerts are saved, on confirmation
+- If the journal already has a concert on the same day, each one asks what to do, and is not saved until answered: update (saved details win, missing ones are added), replace, or keep both. Logic in `src/lib/concerts.js` (`getSameDayChanges`)
+- CSV columns: date, place, orchestra, conductor, stage director, composer, work; one row per work, rows of the same date and place become one concert. Exact catalog titles are always recognised
 - Photo reader files are copied from `node_modules` to `public/ocr` before `dev` and `build` and downloaded only when a photo is read
 
 #### Social and notifications

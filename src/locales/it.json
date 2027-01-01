@@ -378,5 +378,15 @@
  "Email not confirmed": "Email non confermata: apri il link ricevuto per email.",
  "User already registered": "Esiste già un account con questa email.",
  "Failed to fetch": "Connessione non riuscita. Controlla la rete.",
- "Check place and conductor": "Controlla luogo e direttore"
+ "Check place and conductor": "Controlla luogo e direttore",
+  "Update it": "Aggiornalo",
+  "Replace it": "Rimpiazzalo",
+  "Keep both": "Tieni entrambi",
+  "Keeps what you saved and adds the missing works and details.": "Mantiene ciò che hai salvato e aggiunge le opere e i dettagli mancanti.",
+  "The saved concert becomes this one. Works that are not in this program are removed from that day, with their comments.": "Il concerto salvato diventa questo. Le opere che non sono in questo programma vengono tolte da quel giorno, con i loro commenti.",
+  "Saves this as a second concert on the same day.": "Salva questo come secondo concerto dello stesso giorno.",
+  "You already have a concert on this day": "Hai già un concerto in questo giorno",
+  "Concert already saved": "Concerto già salvato",
+  "For all {count} selected concerts on a day you already have:": "Per tutti i {count} concerti selezionati in un giorno già presente:",
+  "Choose what to do with the concerts on a day you already have: {count} still to choose. Until then they are not saved.": "Scegli cosa fare con i concerti in un giorno già presente: ne mancano {count}. Fino ad allora non vengono salvati."
 }

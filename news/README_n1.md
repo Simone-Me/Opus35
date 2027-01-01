@@ -258,3 +258,8 @@
 
 - Documentation: README brought in line with the app, with guides for translations, importer rules and publishing, and the known limits.
 - `supabase/rls_test.sql` now acts as a signed-in user and stops at the first failed check. Before, it ran as administrator, which skips every policy, so it could not find a problem.
+
+## update_n25 (2027-01-01)
+
+- Import: when the journal already has a concert on the same day, the app asks whether to update it, replace it or keep both, one by one or for all. Why: before, a second import silently completed the saved concert, or added works next to it.
+- Import: a CSV row with an exact catalog title now gives that work only. Before, titles sharing a catalog number (the Ring, `WWV 86a-d`) or listing instruments could be read as another work or dropped.
