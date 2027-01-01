@@ -1,5 +1,6 @@
 import { createDateReader, isDateOnly } from "./dates.js";
-import { looksLikeCredit, readField } from "./fields.js";
+import { CREDIT_NAMES } from "../eveningFields.js";
+import { looksLikeCredit, readField, readSoloists } from "./fields.js";
 import { SURE_SCORE } from "./matcher.js";
 import { readCalendar, readTable } from "./tables.js";
 
@@ -39,10 +40,10 @@ function readEvent({ dates, isYearGuessed, lines, preset }, matcher, index) {
     dateOptions: dates,
     isYearGuessed,
     place: preset.place || "",
-    orchestra: preset.orchestra || "",
-    conductor: preset.conductor || "",
-    stageDirector: preset.stageDirector || "",
-    vocals: [],
+    ...Object.fromEntries(
+      CREDIT_NAMES.map((field) => [field, preset[field] || ""]),
+    ),
+    vocals: preset.soloists ? readSoloists(preset.soloists) : [],
     works: [],
     unknown: [],
     isNameGuessed: false,
@@ -50,11 +51,25 @@ function readEvent({ dates, isYearGuessed, lines, preset }, matcher, index) {
   let current = null;
   let isCurrentUsed = true;
 
+  // "Giselle" from "Adolphe Adam: Giselle", with or without a known composer.
+  function getUnknownTitle(text, composer) {
+    if (!composer) {
+      return text.replace(/^[^:]*:\s*/, "");
+    }
+
+    const [mention] = matcher.findComposers(text);
+    return mention
+      ? text.slice(mention.end).replace(/^[\s,:.()\d–-]+/, "")
+      : text;
+  }
+
   function addUnknown(text, composer) {
     if (event.unknown.length < 20 && !event.unknown.some((item) => item.text === text)) {
       event.unknown.push({
         text: text.slice(0, MAX_UNKNOWN_LENGTH),
-        composerName: composer?.name || "",
+        composerName:
+          composer?.name || (text.includes(":") ? text.split(":")[0].trim() : ""),
+        title: getUnknownTitle(text, composer).slice(0, MAX_UNKNOWN_LENGTH),
       });
     }
   }
@@ -79,7 +94,11 @@ function readEvent({ dates, isYearGuessed, lines, preset }, matcher, index) {
   }
 
   function setField({ kind, value }) {
-    if (kind === "vocal") {
+    if (kind === "credits") {
+      value.names.forEach((name) => {
+        event[name] ||= value.person.slice(0, 140);
+      });
+    } else if (kind === "vocal") {
       if (event.vocals.length < 20) {
         event.vocals.push(value);
       }
@@ -300,7 +319,7 @@ function mergeSameEvening(events) {
       return;
     }
 
-    ["orchestra", "conductor", "stageDirector"].forEach((field) => {
+    CREDIT_NAMES.forEach((field) => {
       first[field] ||= event[field];
     });
     first.works.push(
@@ -309,20 +328,22 @@ function mergeSameEvening(events) {
       ),
     );
     first.unknown.push(...event.unknown);
-    first.vocals.push(...event.vocals);
+    first.vocals.push(
+      ...event.vocals.filter(
+        (line) =>
+          !first.vocals.some(
+            (item) => item.role === line.role && item.name === line.name,
+          ),
+      ),
+    );
   });
 
   return [...merged.values()];
 }
 
-// Finds concerts in a text. Nothing is stored or sent: text in, list out.
-export function parseConcerts(text, matcher, today) {
-  const rows = readCalendar(text) || readTable(text);
-
-  if (rows) {
+function readRows(rows, matcher, text, today) {
     const readDates = createDateReader(text, today);
-    return mergeSameEvening(
-      rows.map(({ date, preset, composer, work, lines }, index) => {
+    return rows.map(({ date, preset, composer, work, lines }, index) => {
         const found = date ? readDates(date) : null;
         const exact =
           composer && work ? matcher.findExact(composer, work) : undefined;
@@ -339,11 +360,117 @@ export function parseConcerts(text, matcher, today) {
             composerName: exact.composer.name,
             isSure: true,
           });
+        } else if (work && event.works.length === 0) {
+          event.unknown = [
+            {
+              text: [composer, work].filter(Boolean).join(": "),
+              composerName: composer || "",
+              title: work,
+            },
+          ];
         }
 
         return event;
-      }),
-    );
+      });
+}
+
+// "Mahler: Symphony no. 2, Bernstein": the name at the start is the composer,
+// also when the catalog does not know it or a conductor who composed follows.
+function readListLine(line, matcher) {
+  const event = readEvent({ ...createEvent([]), lines: [line] }, matcher, 0);
+  const [, name, rest] = line.match(/^(.{2,60}?)(?::|\s[-–—])\s+(.{2,})$/) || [];
+
+  // "Conductor: Claudio Abbado"
+  if (!name || readField(line)) {
+    return event;
+  }
+
+  const found = matcher.findComposers(name);
+  const composer = found.length === 1 ? found[0].composer : null;
+  const isRight = composer
+    ? event.works.length > 0 &&
+      event.works.every((work) => work.composerName === composer.name)
+    : event.works.length > 0 || found.length > 0;
+
+  if (isRight) {
+    return event;
+  }
+
+  const [title] = rest.split(/\s[-–—|]\s|,\s/);
+  // The title alone fits better, unless the comma was part of it.
+  const [match] = (composer ? [title, rest] : [])
+    .map((text) => matcher.matchWork(text, composer))
+    .filter(Boolean)
+    .sort((left, right) => right.score - left.score);
+  return {
+    ...event,
+    isNamed: true,
+    works: match
+      ? [
+          {
+            workId: match.work.id,
+            title: match.work.title,
+            composerName: composer.name,
+            isSure: match.score >= SURE_SCORE,
+          },
+        ]
+      : [],
+    unknown: match
+      ? []
+      : [
+          {
+            text: line,
+            composerName: composer?.complete_name || name.trim(),
+            title: title.trim(),
+          },
+        ],
+  };
+}
+
+// Lists of records or of music: no dates, and one item for each line, or for
+// each group of lines between empty lines (the back of a record, a photo).
+export function parseItems(text, matcher, today) {
+  const rows = readTable(text, { needsDate: false });
+
+  if (rows) {
+    return readRows(rows, matcher, text, today).map((event, index) => ({
+      ...event,
+      format: rows[index].preset.format || "",
+    }));
+  }
+
+  const clean = (lines) => lines.map((line) => line.trim()).filter(Boolean);
+  const groups = text
+    .split(/\r?\n\s*\n/)
+    .map((group) => clean(group.split(/\r?\n/)))
+    .filter((lines) => lines.length > 0);
+  const hasMusic = (event) =>
+    event.works.length > 0 || event.unknown.length > 0;
+
+  return groups
+    .flatMap((lines) => {
+      const items = lines.map((line) => readListLine(line, matcher));
+      // A list names a work on most lines. On a cover the work, the composer
+      // and the performers are each on their own line.
+      const named = items.filter(
+        (item) => item.isNamed || item.works.length > 0,
+      ).length;
+      const isList =
+        lines.length === 1 || (named > 1 && named >= lines.length / 2);
+      return isList
+        ? items
+        : [readEvent({ ...createEvent([]), lines }, matcher, 0)];
+    })
+    .filter(hasMusic)
+    .map((event, index) => ({ ...event, id: `event-${index}` }));
+}
+
+// Finds concerts in a text. Nothing is stored or sent: text in, list out.
+export function parseConcerts(text, matcher, today) {
+  const rows = readCalendar(text) || readTable(text);
+
+  if (rows) {
+    return mergeSameEvening(readRows(rows, matcher, text, today));
   }
 
   const { events, beforeFirstDate } = splitEvents(text, today);

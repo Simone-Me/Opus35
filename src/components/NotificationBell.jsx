@@ -11,6 +11,7 @@ import { getEveningChanges, toDayKey } from "../lib/concerts";
 import { formatDay, t, tRich } from "../lib/i18n";
 
 import EveningEditor from "./EveningEditor";
+import CatalogNotices from "./CatalogNotices";
 import EveningQuestion from "./EveningQuestion";
 
 function describeConcert(details) {
@@ -23,6 +24,8 @@ function NotificationBell({
   userId,
   evenings,
   invitations,
+  catalog,
+  onCatalogRefresh,
   isOpen,
   onToggle,
   onRefresh,
@@ -38,8 +41,11 @@ function NotificationBell({
   const answers = invitations.filter(
     (item) => item.direction === "sent" && item.status !== "pending",
   );
+  const catalogCount =
+    catalog.answers.length + (catalog.openCount > 0 ? 1 : 0);
   const unseenCount =
     evenings.length +
+    catalogCount +
     pending.length +
     answers.filter((item) => !item.answer_seen).length;
 
@@ -170,11 +176,18 @@ function NotificationBell({
           <h2>{t("Notifications")}</h2>
           {error && <div className="alert error">{t(error)}</div>}
 
-          {evenings.length + pending.length + answers.length === 0 && (
+          {evenings.length + catalogCount + pending.length + answers.length ===
+            0 && (
             <p className="text-muted">{t("Nothing yet. Concert invitations and concerts to confirm will appear here.")}</p>
           )}
 
           <ul className="notification-list">
+            <CatalogNotices
+              userId={userId}
+              catalog={catalog}
+              onRefresh={onCatalogRefresh}
+              onJournalChange={onJournalChange}
+            />
             {evenings.map((evening) => (
               <EveningQuestion
                 key={evening.id}

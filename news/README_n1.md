@@ -263,3 +263,14 @@
 
 - Import: when the journal already has a concert on the same day, the app asks whether to update it, replace it or keep both, one by one or for all. Why: before, a second import silently completed the saved concert, or added works next to it.
 - Import: a CSV row with an exact catalog title now gives that work only. Before, titles sharing a catalog number (the Ring, `WWV 86a-d`) or listing instruments could be read as another work or dropped.
+
+## update_n26 (2027-01-01)
+
+- Profile: one line per work with symbols, concerts grouped by evening, and a new `Artists` tab. Why: the same work was repeated in every tab and the table did not fit a phone.
+- Catalog: ballets have their own genre; missing classics, composers and contemporary dance shows with their choreographers were added (`supabase/catalog_additions.sql`).
+- Concerts: choreographer, dance company, sets, costumes, lighting, and soloists by instrument.
+- Requests: users can ask for missing works, grouped by composer; the creator answers in `/requests` and the bell adds the work to the right concert.
+- Import: the user chooses between concerts, vinyl records, CDs and music of interest before anything is read. Why: a list of records was read as concerts without a date.
+- Records: a work can have several, each with its format. "Alert" is now "Wishlist".
+- Composers: pages and letters instead of one long list; one download menu instead of a button on every card.
+- Upcoming evenings say how many times a work was already heard; concerts can be exported to CSV.

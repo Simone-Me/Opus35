@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createMatcher } from "../src/lib/importer/matcher.js";
-import { parseConcerts } from "../src/lib/importer/parser.js";
+import { parseConcerts, parseItems } from "../src/lib/importer/parser.js";
 
 const TODAY = "2026-12-29";
 const catalog = JSON.parse(
@@ -58,7 +58,7 @@ Saioa Hernández, soprano`);
   assert.equal(first.place, "Philharmonie de Paris");
   assert.equal(first.orchestra, "Orchestre de Paris");
   assert.equal(first.conductor, "Klaus Mäkelä");
-  assert.deepEqual(first.vocals, [{ role: "Solo", name: "Lisa Batiashvili (violon)" }]);
+  assert.deepEqual(first.vocals, [{ role: "Violin", name: "Lisa Batiashvili" }]);
   assert.deepEqual(first.titles, [
     "Sibelius: Violin Concerto in D minor",
     "Mahler: Symphony no. 5 in C sharp minor",
@@ -235,4 +235,92 @@ test("exact catalog titles in a table give that work only", () => {
   // "WWV 86" is shared by the four operas of the Ring.
   assert.deepEqual(titles("Wagner", "Das Rheingold, WWV 86a"), ["Wagner: Das Rheingold"]);
   assert.deepEqual(titles("Richard Wagner", "Die Walküre, WWV 86b"), ["Wagner: Die Walküre"]);
+});
+
+test("staging credits and soloists", () => {
+  const [event] = parse(`Vendredi 9 avril 2027
+Opéra Bastille
+Giacomo Puccini : Tosca
+Direction musicale : Oksana Lyniv
+Mise en scène : Pierre Audi
+Décors et costumes : Christof Hetzer
+Lumières : Jean Kalman
+Chorégraphie : Crystal Pite
+Ballet de l'Opéra national de Paris
+Yuja Wang, piano`);
+
+  assert.equal(event.place, "Opéra Bastille");
+  assert.equal(event.conductor, "Oksana Lyniv");
+  assert.equal(event.stageDirector, "Pierre Audi");
+  assert.equal(event.setDesigner, "Christof Hetzer");
+  assert.equal(event.costumeDesigner, "Christof Hetzer");
+  assert.equal(event.lightingDesigner, "Jean Kalman");
+  assert.equal(event.choreographer, "Crystal Pite");
+  assert.equal(event.company, "Ballet de l'Opéra national de Paris");
+  assert.deepEqual(event.vocals, [{ role: "Piano", name: "Yuja Wang" }]);
+});
+
+test("columns for staging and soloists, and titles the catalog does not have", () => {
+  const [event, ...others] = parse(`Date;Place;Stage director;Choreographer;Set designer;Costume designer;Lighting designer;Dance company;Soloists;Composer;Work
+2026-02-12;Palais Garnier;;John Cranko;Jürgen Rose;;;Ballet X;"Yuja Wang (piano), Accentus (Choir)";Nobody Known;Some Ballet
+2026-02-12;Palais Garnier;;John Cranko;;;;;"Yuja Wang (piano)";Puccini;Tosca`);
+
+  assert.equal(others.length, 0);
+  assert.equal(event.choreographer, "John Cranko");
+  assert.equal(event.setDesigner, "Jürgen Rose");
+  assert.equal(event.company, "Ballet X");
+  assert.deepEqual(event.vocals, [
+    { role: "Piano", name: "Yuja Wang" },
+    { role: "Choir", name: "Accentus" },
+  ]);
+  assert.deepEqual(event.titles, ["Puccini: Tosca"]);
+  assert.deepEqual(event.unknown, [
+    { text: "Nobody Known: Some Ballet", composerName: "Nobody Known", title: "Some Ballet" },
+  ]);
+});
+
+test("records and music lists need no date", () => {
+  const list = parseItems(
+    `Puccini: Tosca - Maria Callas
+Somebody Unknown: Some Title
+Mahler: Symphony no. 5`,
+    matcher,
+    TODAY,
+  );
+  assert.equal(list.length, 3);
+
+  const [conducted, unknown] = parseItems(
+    `Mahler - Symphony no. 5, Bernstein
+Tan Dun - Crouching Tiger Concerto`,
+    matcher,
+    TODAY,
+  );
+  assert.equal(conducted.works.length, 1);
+  assert.equal(conducted.works[0].composerName, "Mahler");
+  assert.equal(conducted.unknown.length, 0);
+  assert.equal(unknown.unknown[0].composerName, "Tan Dun");
+  assert.equal(unknown.unknown[0].title, "Crouching Tiger Concerto");
+
+  const [cover, ...others] = parseItems(
+    `Gustav Mahler
+Symphonie n° 5
+Berliner Philharmoniker
+Claudio Abbado, direction`,
+    matcher,
+    TODAY,
+  );
+  assert.equal(others.length, 0);
+  assert.equal(cover.works.length, 1);
+  assert.equal(cover.orchestra, "Berliner Philharmoniker");
+  assert.equal(cover.conductor, "Claudio Abbado");
+
+  const [row] = parseItems(
+    `Format;Composer;Work;Conductor
+Vinyl;Puccini;Tosca;Herbert von Karajan`,
+    matcher,
+    TODAY,
+  );
+  assert.equal(row.format, "Vinyl");
+  assert.equal(row.conductor, "Herbert von Karajan");
+  assert.equal(row.works.length, 1);
 });

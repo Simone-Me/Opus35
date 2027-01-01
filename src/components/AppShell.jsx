@@ -8,6 +8,7 @@ import {
   useNavigationType,
 } from "react-router-dom";
 import IconMenu from "~icons/streamline-ultimate/navigation-menu-1";
+import { useCatalogNotices } from "../hooks/useCatalogNotices";
 import { useCompactHeader } from "../hooks/useCompactHeader";
 import { useEvenings } from "../hooks/useEvenings";
 import { useSocial } from "../hooks/useSocial";
@@ -43,6 +44,9 @@ function AppShell() {
   const { evenings, refresh: refreshEvenings } = useEvenings(
     user?.id,
     journalVersion,
+  );
+  const { notices: catalog, refresh: refreshCatalog } = useCatalogNotices(
+    user?.id,
   );
   const contactEmail = getContactEmail();
   const logoutArmTimerRef = useRef(null);
@@ -260,6 +264,8 @@ function AppShell() {
                 userId={user.id}
                 evenings={evenings}
                 invitations={social.invitations}
+                catalog={catalog}
+                onCatalogRefresh={refreshCatalog}
                 isOpen={openPanel === "notifications"}
                 onToggle={() => togglePanel("notifications")}
                 onRefresh={social.refresh}
@@ -305,6 +311,7 @@ function AppShell() {
           journalVersion,
           notifyJournalChange,
           refreshEvenings,
+          refreshCatalog,
         }}
       />
 

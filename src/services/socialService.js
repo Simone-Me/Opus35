@@ -1,7 +1,11 @@
 import { t } from "../lib/i18n";
 import { hasSupabaseCredentials, supabase } from "../lib/supabaseClient";
 import { normalizeUsername } from "../lib/username";
-import { saveConcert, upsertUserLogCategory } from "./logService";
+import {
+  saveConcert,
+  saveRecord,
+  upsertUserLogCategory,
+} from "./logService";
 
 async function callRpc(name, params) {
   if (!hasSupabaseCredentials) {
@@ -94,6 +98,8 @@ export async function saveCategoryWithInvites({
 }) {
   if (category === "heard") {
     await saveConcert({ userId, workId, concert: details });
+  } else if (category === "bought") {
+    await saveRecord({ userId, workId, record: details });
   } else {
     await upsertUserLogCategory({ userId, workId, category, details });
   }

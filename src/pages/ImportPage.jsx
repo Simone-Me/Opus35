@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import EveningEditor from "../components/EveningEditor";
+import MissingWorks from "../components/MissingWorks";
 import SameDayChoice from "../components/SameDayChoice";
 import {
   getConcertStatus,
@@ -10,10 +11,13 @@ import {
   getSavedEvenings,
   isAlreadySaved,
 } from "../lib/concerts";
+import { CREDIT_FIELDS, CREDIT_NAMES } from "../lib/eveningFields";
+import { getImportKind, IMPORT_KINDS } from "../lib/importKinds";
+import { getRecords } from "../lib/records";
 import { SAME_DAY_ACTIONS } from "../lib/sameDayActions";
 import { formatDay, getLanguage, msg, t, tRich } from "../lib/i18n";
-import { findConcerts, readPhotos } from "../services/importService";
-import { applyConcertChanges, getUserLogs } from "../services/logService";
+import { findItems, readPhotos, saveItems } from "../services/importService";
+import { getUserLogs } from "../services/logService";
 
 const PHOTO_LANGUAGES = [
   { code: "eng", language: "en", label: "English" },
@@ -24,30 +28,29 @@ const PHOTO_LANGUAGES = [
 ];
 
 const BULK_FIELDS = [
+  { name: "kind", label: msg("Type") },
   { name: "place", label: msg("Place") },
-  { name: "orchestra", label: msg("Orchestra") },
-  { name: "conductor", label: msg("Conductor") },
-  { name: "stageDirector", label: msg("Stage director") },
+  ...CREDIT_FIELDS,
   { name: "date", label: msg("Date") },
 ];
 
 const EMPTY_EVENING = {
   date: "",
   place: "",
-  orchestra: "",
-  conductor: "",
-  stageDirector: "",
+  ...Object.fromEntries(CREDIT_NAMES.map((name) => [name, ""])),
   vocals: [],
   works: [],
   unknown: [],
 };
+
+const isConcert = (evening) => evening.kind === "concert";
 
 function getWarnings(evening, { isSaved }) {
   const doubtful = evening.works.filter((work) => work.isSure === false).length;
 
   return [
     isSaved && t("Already in your journal"),
-    !evening.date && t("Date missing"),
+    isConcert(evening) && !evening.date && t("Date missing"),
     evening.isYearGuessed && t("Check the year"),
     evening.isNameGuessed && t("Check place and conductor"),
     evening.dateOptions?.length > 1 && t("Choose the evening"),
@@ -59,12 +62,38 @@ function getWarnings(evening, { isSaved }) {
 }
 
 function canSave(evening) {
-  return Boolean(evening.date) && evening.works.length > 0;
+  return (
+    evening.works.length > 0 && (!isConcert(evening) || Boolean(evening.date))
+  );
+}
+
+// work id -> formats owned ("Vinyl", "CD") and "alert" for the wishlist.
+function getSavedWorks(logs) {
+  return new Map(
+    logs.map((log) => [
+      log.work_id,
+      new Set([
+        ...getRecords(log).map((record) => record.format),
+        ...log.categories.filter((category) => category === "alert"),
+      ]),
+    ]),
+  );
 }
 
 // What the journal already has on the day of an evening, and the choice made.
 // A choice is forgotten when the date changes: it was about another day.
-function getSameDay(evening, savedEvenings) {
+function getSameDay(evening, savedEvenings, savedWorks) {
+  if (!isConcert(evening)) {
+    const { format, category } = getImportKind(evening.kind);
+    const key = format || category;
+    return {
+      isSaved:
+        evening.works.length > 0 &&
+        evening.works.every((work) => savedWorks?.get(work.workId)?.has(key)),
+      isAsked: false,
+    };
+  }
+
   const options = getSameDayEvenings(evening, savedEvenings || []);
   const isSaved = options.some((saved) => isAlreadySaved(evening, saved));
   const choice =
@@ -81,6 +110,11 @@ function getSameDay(evening, savedEvenings) {
 
 function ImportPage() {
   const { user, journalVersion, notifyJournalChange } = useOutletContext();
+  const [searchParams] = useSearchParams();
+  // Chosen by the user before anything is read: nothing is guessed.
+  const [kind, setKind] = useState(
+    () => getImportKind(searchParams.get("kind"))?.value || "",
+  );
   const [text, setText] = useState("");
   const [photoLanguage, setPhotoLanguage] = useState(
     () =>
@@ -91,6 +125,7 @@ function ImportPage() {
   const [checkedIds, setCheckedIds] = useState(() => new Set());
   // null until the journal is loaded.
   const [savedEvenings, setSavedEvenings] = useState(null);
+  const [savedWorks, setSavedWorks] = useState(null);
   const [editing, setEditing] = useState(null);
   const [bulkField, setBulkField] = useState("place");
   const [bulkValue, setBulkValue] = useState("");
@@ -107,7 +142,10 @@ function ImportPage() {
     }
 
     getUserLogs(user.id)
-      .then((logs) => setSavedEvenings(getSavedEvenings(logs)))
+      .then((logs) => {
+        setSavedEvenings(getSavedEvenings(logs));
+        setSavedWorks(getSavedWorks(logs));
+      })
       .catch((loadError) => setError(loadError.message));
   }, [user?.id, journalVersion]);
 
@@ -120,10 +158,10 @@ function ImportPage() {
       new Map(
         evenings.map((evening) => [
           evening.id,
-          getSameDay(evening, savedEvenings),
+          getSameDay(evening, savedEvenings, savedWorks),
         ]),
       ),
-    [evenings, savedEvenings],
+    [evenings, savedEvenings, savedWorks],
   );
   const complete = checked.filter(canSave);
   const asked = complete.filter((evening) => sameDays.get(evening.id).isAsked);
@@ -146,18 +184,34 @@ function ImportPage() {
 
   async function search(source) {
     const found = (
-      await findConcerts(source, (progress) =>
-        setBusy(
-          t("Downloading the catalog, only the first time... {percent}%", {
-            percent: Math.round(progress * 100),
-          }),
-        ),
-      )
-    ).map((evening) => ({ ...evening, id: `evening-${nextId.current++}` }));
+      await findItems(source, {
+        isConcert: kind === "concert",
+        onCatalogProgress: (progress) =>
+          setBusy(
+            t("Downloading the catalog, only the first time... {percent}%", {
+              percent: Math.round(progress * 100),
+            }),
+          ),
+      })
+    ).map((evening) => ({
+      ...evening,
+      // A list may say which records are CDs and which are vinyl.
+      kind:
+        (getImportKind(kind).format &&
+          IMPORT_KINDS.find(
+            (item) =>
+              item.format &&
+              evening.format?.toLowerCase().includes(item.format.toLowerCase()),
+          )?.value) ||
+        kind,
+      id: `evening-${nextId.current++}`,
+    }));
 
     if (found.length === 0) {
       setError(
-        msg("No concert found. Check that the text has the dates and the works."),
+        kind === "concert"
+          ? msg("No concert found. Check that the text has the dates and the works.")
+          : msg("No work found. Check that the text has composers and titles."),
       );
       return;
     }
@@ -171,12 +225,12 @@ function ImportPage() {
             .filter(
               (evening) =>
                 canSave(evening) &&
-                !getSameDay(evening, savedEvenings).isSaved,
+                !getSameDay(evening, savedEvenings, savedWorks).isSaved,
             )
             .map((evening) => evening.id),
         ]),
     );
-    setMessage(t("{count} concerts found. Check them below.", { count: found.length }));
+    setMessage(t("Found: {count}. Check them below.", { count: found.length }));
     requestAnimationFrame(() =>
       reviewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
     );
@@ -259,7 +313,7 @@ function ImportPage() {
           : evening,
       ),
     );
-    setBulkValue("");
+    setBulkValue(bulkField === "kind" ? bulkValue : "");
   }
 
   function choose(ids, choice) {
@@ -291,14 +345,12 @@ function ImportPage() {
 
   function handleSave() {
     run(t("Saving..."), async () => {
-      await applyConcertChanges({
-        userId: user.id,
-        changes: savable.flatMap(getChanges),
-      });
+      await saveItems({ userId: user.id, items: savable, getChanges });
 
       const savedIds = new Set(savable.map((evening) => evening.id));
       const scheduled = savable.filter(
-        (evening) => getConcertStatus(evening) === "scheduled",
+        (evening) =>
+          isConcert(evening) && getConcertStatus(evening) === "scheduled",
       ).length;
       const remaining = evenings.filter((evening) => !savedIds.has(evening.id));
 
@@ -318,7 +370,7 @@ function ImportPage() {
   if (!user) {
     return (
       <main className="page">
-        <h1>{t("Import concerts")}</h1>
+        <h1>{t("Import")}</h1>
         <p className="text-muted">
           {tRich("<link>Sign in</link> to add concerts to your journal.", {
             link: <Link to="/auth?mode=login" />,
@@ -330,15 +382,34 @@ function ImportPage() {
 
   return (
     <main className="page">
-      <h1>{t("Import concerts")}</h1>
+      <h1>{t("Import")}</h1>
       <p className="text-muted">
         {t(
-          "Add a whole season or the concerts you have attended. Everything is read on this device: texts and photos are not sent nor kept.",
+          "Add concerts, records or music you are interested in. Everything is read on this device: texts and photos are not sent nor kept.",
         )}
       </p>
 
+      <fieldset className="social-card import-kind">
+        <legend>{t("1. What are you adding?")}</legend>
+        {IMPORT_KINDS.map(({ value, label }) => (
+          <label key={value} className={`chip ${kind === value ? "active" : ""}`}>
+            <input
+              type="radio"
+              name="import-kind"
+              checked={kind === value}
+              onChange={() => setKind(value)}
+            />
+            {t(label)}
+          </label>
+        ))}
+        <p className="text-muted">
+          {kind
+            ? t(getImportKind(kind).help)
+            : t("Choose first, so that everything goes to the right place.")}
+        </p>
+      </fieldset>
       <form className="social-card" onSubmit={handleSearch}>
-        <h2>{t("Copy and paste")}</h2>
+        <h2>{t("2. Copy and paste")}</h2>
         <p className="text-muted">
           {t(
             "The most precise way: copy the program from a website, an email or a list, with dates, composers and works.",
@@ -354,20 +425,20 @@ function ImportPage() {
         <button
           type="submit"
           className="btn btn-primary"
-          disabled={Boolean(busy) || !text.trim()}
+          disabled={!kind || Boolean(busy) || !text.trim()}
         >
           {t("Find concerts")}
         </button>
 
         <h2 className="import-other">{t("Or choose")}</h2>
         <div className="import-sources">
-          <label className={`btn file-btn ${busy ? "is-disabled" : ""}`}>
+          <label className={`btn file-btn ${!kind || busy ? "is-disabled" : ""}`}>
             {t("Screenshot or photo")}
             <input
               type="file"
               accept="image/*"
               multiple
-              disabled={Boolean(busy)}
+              disabled={!kind || Boolean(busy)}
               onChange={handlePhotos}
             />
           </label>
@@ -385,20 +456,20 @@ function ImportPage() {
               ))}
             </select>
           </label>
-          <label className={`btn file-btn ${busy ? "is-disabled" : ""}`}>
+          <label className={`btn file-btn ${!kind || busy ? "is-disabled" : ""}`}>
             {t("File (CSV, text, calendar)")}
             <input
               type="file"
               accept=".csv,.tsv,.txt,.ics,text/plain,text/csv,text/calendar"
-              disabled={Boolean(busy)}
+              disabled={!kind || Boolean(busy)}
               onChange={handleFile}
             />
           </label>
           <button
             type="button"
             className="btn"
-            disabled={Boolean(busy)}
-            onClick={() => setEditing(EMPTY_EVENING)}
+            disabled={!kind || Boolean(busy)}
+            onClick={() => setEditing({ ...EMPTY_EVENING, kind })}
           >
             {t("Write it by hand")}
           </button>
@@ -462,11 +533,21 @@ function ImportPage() {
                       />
                     </td>
                     <td className="import-date">
-                      {evening.date ? formatDay(evening.date) : "?"}
+                      {!isConcert(evening) && (
+                        <span className="active-category-pill active-bought">
+                          {t(getImportKind(evening.kind).format || "Wishlist")}
+                        </span>
+                      )}
+                      {evening.date
+                        ? formatDay(evening.date)
+                        : isConcert(evening) && "?"}
                     </td>
                     <td>{evening.place}</td>
                     <td>
-                      {[evening.orchestra, evening.conductor]
+                      {[
+                        ...CREDIT_NAMES.map((name) => evening[name]),
+                        ...evening.vocals.map((line) => line.name),
+                      ]
                         .filter(Boolean)
                         .join(" · ")}
                     </td>
@@ -510,7 +591,7 @@ function ImportPage() {
           {checked.length > 1 && (
             <form className="import-bulk" onSubmit={applyBulk}>
               <span>
-                {t("Change the {count} selected concerts:", {
+                {t("Change the {count} selected:", {
                   count: checked.length,
                 })}
               </span>
@@ -520,7 +601,7 @@ function ImportPage() {
                 value={bulkField}
                 onChange={(event) => {
                   setBulkField(event.target.value);
-                  setBulkValue("");
+                  setBulkValue(event.target.value === "kind" ? kind : "");
                 }}
               >
                 {BULK_FIELDS.map((field) => (
@@ -529,7 +610,20 @@ function ImportPage() {
                   </option>
                 ))}
               </select>
-              <input
+              {bulkField === "kind" ? (
+                <select
+                  className="select"
+                  aria-label={t("New value")}
+                  value={bulkValue}
+                  onChange={(event) => setBulkValue(event.target.value)}
+                >
+                  {IMPORT_KINDS.map(({ value, label }) => (
+                    <option key={value} value={value}>
+                      {t(label)}
+                    </option>
+                  ))}
+                </select>
+              ) : <input
                 className="input"
                 aria-label={t("New value")}
                 maxLength={140}
@@ -537,7 +631,7 @@ function ImportPage() {
                 type={bulkField === "date" ? "date" : "text"}
                 value={bulkValue}
                 onChange={(event) => setBulkValue(event.target.value)}
-              />
+              />}
               <button type="submit" className="btn">
                 {t("Apply")}
               </button>
@@ -581,11 +675,13 @@ function ImportPage() {
           {checked.length > complete.length && (
             <p className="import-warning">
               {t(
-                "Selected concerts without a date or a work are not saved: {count}.",
+                "Selected lines without a work, or concerts without a date, are not saved: {count}.",
                 { count: checked.length - complete.length },
               )}
             </p>
           )}
+
+          <MissingWorks items={evenings} />
 
           <div className="modal-actions">
             <button
@@ -611,7 +707,7 @@ function ImportPage() {
       {editing && (
         <EveningEditor
           evening={editing}
-          title={editing.id ? t("Edit concert") : t("New concert")}
+          title={editing.id ? t("Edit") : t("Write it by hand")}
           saveLabel={t("Done")}
           onClose={() => setEditing(null)}
           onSave={replaceEvening}

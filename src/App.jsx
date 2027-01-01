@@ -12,6 +12,7 @@ import { getLanguage, subscribeToLanguage } from "./lib/i18n";
 
 // Loaded only when opened: the charts library alone is half of the bundle.
 const ImportPage = lazy(() => import("./pages/ImportPage"));
+const RequestsPage = lazy(() => import("./pages/RequestsPage"));
 const StatsPage = lazy(() => import("./pages/StatsPage"));
 
 function LazyPage({ children }) {
@@ -53,6 +54,14 @@ function App() {
           element={
             <LazyPage>
               <ImportPage />
+            </LazyPage>
+          }
+        />
+        <Route
+          path="requests"
+          element={
+            <LazyPage>
+              <RequestsPage />
             </LazyPage>
           }
         />

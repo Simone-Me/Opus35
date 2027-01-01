@@ -7,7 +7,31 @@ const CONDUCTOR =
   "direction musicale|direzione musicale|direccion musical|musikalische leitung|music director|chef d'orchestre|cheffe d'orchestre|direttore d'orchestra|direttrice d'orchestra|director de orquesta|conducted by|conductor|dirige par|diretta da|diretto da|dirigido por|dirigida por|direction|direzione|direttore|direttrice|direccion|director musical|directora|director|dirigent|dirigentin|leitung|chef|dir\\.";
 const STAGE_DIRECTOR =
   "mise en scene|metteur en scene|metteuse en scene|regia|regista|stage director|stage direction|directed by|direccion de escena|direccion escenica|director de escena|puesta en escena|inszenierung|regie";
-const VOCAL_ROLES = [
+const STAGING_ROLES = [
+  [
+    "choreographer",
+    "choregraphie|choregraphe|choreographie|choreografie|choreograf|choreographed by|choreography|choreographer|coreografia|coreografo|coreografa",
+  ],
+  [
+    "setDesigner",
+    "scenographie|scenographe|scenografia|scenografo|scenografa|escenografia|escenografo|escenografa|decors|decor|scene|scenes|set design|set designer|stage design|sets|set|buhnenbild|buhne",
+  ],
+  [
+    "costumeDesigner",
+    "costumes|costume|costumi|costumista|costume design|costume designer|costumier|vestuario|kostume|kostum",
+  ],
+  [
+    "lightingDesigner",
+    "lumieres|lumiere|luci|lighting design|lighting designer|light design|lighting|lights|iluminacion|licht",
+  ],
+  ["stageDirector", STAGE_DIRECTOR],
+];
+// Words that also mean something else are credits only before a colon or next
+// to other credits.
+const LOOSE_WORDS = /^(?:scenes?|sets?|lights|licht|decor|costume)$/;
+const ROLE_SEPARATOR = /\s*(?:[,&/+]|\bet\b|\band\b|\be\b|\by\b|\bund\b)\s*/;
+
+const SOLOIST_WORDS = [
   ["Mezzo-soprano", "mezzo-soprano|mezzosoprano|mezzo soprano|mezzo"],
   ["Soprano", "soprano|sopran"],
   ["Countertenor", "contre-tenor|controtenore|contratenor|countertenor|counter-tenor"],
@@ -15,14 +39,31 @@ const VOCAL_ROLES = [
   ["Baritone", "bariton|baryton|baritono|baritone|bass-baritone|baryton-basse|basso-baritono|bajo-baritono"],
   ["Bass", "basse|basso|bajo|bass"],
   ["Alto", "contralto|alto"],
+  ["Piano", "piano|pianoforte|klavier"],
+  ["Violin", "violon|violino|violin|violine"],
+  ["Viola", "viola|bratsche"],
+  ["Cello", "violoncelle|violoncello|violonchelo|cello"],
+  ["Flute", "flute|flauto|flauta|flote"],
+  ["Clarinet", "clarinette|clarinetto|clarinet|clarinete|klarinette"],
+  ["Oboe", "hautbois|oboe"],
+  ["Bassoon", "basson|fagotto|bassoon|fagot|fagott"],
+  ["Horn", "cor|corno|horn|trompa"],
+  ["Trumpet", "trompette|tromba|trumpet|trompeta|trompete"],
+  ["Harp", "harpe|arpa|harp|harfe"],
+  ["Guitar", "guitare|chitarra|guitar|guitarra|gitarre"],
+  ["Organ", "orgue|organo|organ|orgel"],
+  ["Harpsichord", "clavecin|clavicembalo|harpsichord|clave|cembalo"],
+  ["Percussion", "percussions|percussioni|percussion|percusion|schlagzeug"],
   [
-    "Solo",
-    "piano|pianoforte|violon|violino|violin|violoncelle|violoncello|violonchelo|cello|flute|flauto|flauta|clarinette|clarinetto|clarinet|clarinete|hautbois|oboe|basson|fagotto|bassoon|cor|corno|horn|trompette|tromba|trumpet|trompeta|harpe|arpa|harp|guitare|chitarra|guitar|guitarra|orgue|organo|organ|clavecin|clavicembalo|harpsichord|clave|percussions|percussioni|percussion|alto|viola",
+    "Dancer",
+    "danseur|danseuse|danseur etoile|danseuse etoile|ballerino|ballerina|dancer|bailarin|bailarina|tanzer|tanzerin",
   ],
 ];
 
 const CHOIR =
   /^(?:grand |jeune |gran |piccolo )?(?:choeurs?|coro|coros|choir|chorus|chor|maitrise|orfeon|choeur)\b|\b(?:choir|chorus|singers|chor|kammerchor|rundfunkchor)$/;
+const COMPANY =
+  /^(?:the |le |il |el )?(?:ballets? (?:de l'|du |de la |national|nacional|royal|of )|royal ballet|tokyo ballet|balletto |corps de ballet|corpo di ballo|cuerpo de baile|tanztheater )|\b(?:dans theater|dance theat(?:er|re)|dance company|compagnie de danse|ballet company)\b/;
 const ORCHESTRA =
   /\b(?:orchestre|orchestra|orquesta|orchester|philharmoniker|philharmonic|philharmonique|filarmonica|staatskapelle|kapelle|symphoniker|camerata|concentus|cappella|academy of|accademia bizantina|sinfonietta|ensemble|consort|les arts florissants|les siecles|les musiciens du louvre|les talens lyriques|le concert spirituel|le concert des nations|il giardino armonico|i musici|virtuosi)\b|^(?:quatuor|quartetto|cuarteto|trio|quintette)\s+(?!n[o°.]|en |in |a |pour|per|para|\d|op)[a-z]|\b(?:quartet|quartett)$/;
 const PLACE =
@@ -68,6 +109,65 @@ function findPerson(line, roles) {
   return null;
 }
 
+// "Décors et costumes : Name Surname" gives every role to the same person.
+function findStaging(line) {
+  const text = fold(line);
+
+  if (text.length !== line.length) {
+    return null;
+  }
+
+  const labelled = text.match(/^([^:]{3,80}?)\s*:\s*/);
+  const words = labelled?.[1].split(ROLE_SEPARATOR).filter(Boolean) || [];
+  const names = words.map(
+    (word) =>
+      STAGING_ROLES.find(([, roles]) => new RegExp(`^(?:${roles})$`).test(word))?.[0],
+  );
+
+  if (names.length > 0 && names.every(Boolean)) {
+    const name = line.slice(labelled[0].length).match(new RegExp(`^${NAME}`, "u"));
+
+    if (name) {
+      return {
+        kind: "credits",
+        value: { names, person: clean(name[0]) },
+        ...restOf(line, { start: 0, end: labelled[0].length + name[0].length }),
+      };
+    }
+  }
+
+  for (const [kind, roles] of STAGING_ROLES) {
+    const strict = roles
+      .split("|")
+      .filter((word) => !LOOSE_WORDS.test(word))
+      .join("|");
+    const person = findPerson(line, strict);
+
+    if (person) {
+      return { kind, value: person.name, ...restOf(line, person) };
+    }
+  }
+
+  return null;
+}
+
+// The list of a CSV column: "Yuja Wang (piano), Accentus (choir)".
+export function readSoloists(text) {
+  return text
+    .split(/\s*[,;]\s*(?![^()]*\))/)
+    .map((item) => {
+      const [, name, role = ""] = item.match(/^(.*?)\s*(?:\(([^()]*)\))?$/);
+      const word = fold(role);
+      const known = SOLOIST_WORDS.find(
+        ([key, words]) =>
+          fold(key) === word || new RegExp(`^(?:${words})$`).test(word),
+      )?.[0];
+      const other = CHOIR.test(word) ? "Choir" : word === "other" ? "Other" : "Solo";
+      return { role: known || other, name: known || !role || /^(?:choir|solo|other)$/.test(word) ? name : item };
+    })
+    .filter((line) => line.name.trim());
+}
+
 // Reads one piece of a line. Returns what it is, or null when it may be music.
 export function readField(piece) {
   const line = clean(piece.normalize("NFC")).replace(/^l['’](?=\p{Lu})/u, "");
@@ -77,10 +177,10 @@ export function readField(piece) {
     return null;
   }
 
-  const stageDirector = findPerson(line, STAGE_DIRECTOR);
+  const staging = findStaging(line);
 
-  if (stageDirector) {
-    return { kind: "stageDirector", value: stageDirector.name, ...restOf(line, stageDirector) };
+  if (staging) {
+    return staging;
   }
 
   const conductor = findPerson(line, CONDUCTOR);
@@ -97,6 +197,10 @@ export function readField(piece) {
     return { kind: "vocal", value: { role: "Choir", name: line } };
   }
 
+  if (COMPANY.test(text)) {
+    return { kind: "company", value: line };
+  }
+
   if (ORCHESTRA.test(text)) {
     return { kind: "orchestra", value: line };
   }
@@ -105,14 +209,14 @@ export function readField(piece) {
     return { kind: "place", value: line };
   }
 
-  for (const [role, words] of VOCAL_ROLES) {
+  for (const [role, words] of SOLOIST_WORDS) {
     const match = text.match(new RegExp(`^(.+?)\\s*[,:(–-]\\s*(${words})\\)?$`));
 
     if (match && new RegExp(`^${NAME}$`, "u").test(clean(line.slice(0, match[1].length)))) {
       const name = clean(line.slice(0, match[1].length));
       return {
         kind: "vocal",
-        value: { role, name: role === "Solo" ? `${name} (${match[2]})` : name },
+        value: { role, name },
       };
     }
   }

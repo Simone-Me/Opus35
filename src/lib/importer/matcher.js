@@ -7,6 +7,7 @@ import { fold, toTokens } from "./normalize.js";
 
 const EXACT_TOKEN = /^(cat|op|no|key):/;
 const UNKNOWN_WORD_WEIGHT = 0.35;
+const STAGE_GENRES = new Set(["Stage", "Ballet", "Dance"]);
 export const MIN_SCORE = 0.5;
 export const SURE_SCORE = 0.75;
 
@@ -287,7 +288,7 @@ export function createMatcher(works) {
 
   const stageTitles = new Map();
   works.forEach((work) => {
-    if (work.genre === "Stage") {
+    if (STAGE_GENRES.has(work.genre)) {
       const key = fold(work.title.split(/,|\(/)[0]).replace(/[^a-z]/g, "");
       stageTitles.set(key, [...(stageTitles.get(key) || []), work]);
     }

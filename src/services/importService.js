@@ -1,5 +1,7 @@
-import { toDayKey } from "../lib/concerts";
+import { getEveningChanges, toDayKey } from "../lib/concerts";
+import { getImportKind } from "../lib/importKinds";
 import { getFullWorksIndex } from "./catalogService";
+import { addWorks, applyConcertChanges } from "./logService";
 
 // Everything here runs on the device. Texts and photos are only read: they are
 // never sent to a server nor kept once the page is closed.
@@ -17,15 +19,22 @@ async function loadMatcher(onProgress) {
   return createMatcher(works);
 }
 
-export async function findConcerts(text, onCatalogProgress) {
+// After a change to the catalog, the next import reads it again.
+export function forgetMatcher() {
+  matcherPromise = null;
+}
+
+// Concerts, or records and lists of music when isConcert is false.
+export async function findItems(text, { isConcert, onCatalogProgress }) {
   matcherPromise ||= loadMatcher(onCatalogProgress);
 
   try {
-    const [matcher, { parseConcerts }] = await Promise.all([
+    const [matcher, { parseConcerts, parseItems }] = await Promise.all([
       matcherPromise,
       import("../lib/importer/parser"),
     ]);
-    return parseConcerts(text, matcher, toDayKey());
+    const read = isConcert ? parseConcerts : parseItems;
+    return read(text, matcher, toDayKey());
   } catch (loadError) {
     matcherPromise = null;
     throw loadError;
@@ -93,5 +102,37 @@ export async function readPhotos(files, language, onProgress) {
     await worker.terminate();
   }
 
-  return texts.join("\n").replace(/\n{2,}/g, "\n").trim();
+  // An empty line keeps the photos apart: each may be one record.
+  return texts
+    .map((content) => content.replace(/\n{2,}/g, "\n").trim())
+    .join("\n\n");
+}
+
+// Saves imported items where their kind says: concerts, records or wishlist.
+// getChanges tells what to do with a concert on a day that already has one.
+export async function saveItems({ userId, items, getChanges = getEveningChanges }) {
+  const isConcert = (item) => item.kind === "concert";
+
+  await applyConcertChanges({
+    userId,
+    changes: items.filter(isConcert).flatMap((item) => getChanges(item)),
+  });
+  await addWorks({
+    userId,
+    entries: items
+      .filter((item) => !isConcert(item))
+      .flatMap((item) => {
+        const { category, format } = getImportKind(item.kind);
+        const record = format && {
+          format,
+          dateBought: item.date,
+          orchestra: item.orchestra,
+          conductor: item.conductor,
+          comment: item.vocals
+            .map((line) => `${line.name} (${line.role})`)
+            .join(", "),
+        };
+        return item.works.map(({ workId }) => ({ workId, category, record }));
+      }),
+  });
 }

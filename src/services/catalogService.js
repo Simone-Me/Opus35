@@ -16,7 +16,7 @@ const WORKS_PREFIX = "works:";
 const WORKS_MAX_AGE = 30 * DAY_MS;
 const WORKS_BATCH_SIZE = 1000;
 const COMPOSER_COLUMNS =
-  "id,name,complete_name,epoch,birth,death,bio,portrait_url,wikipedia_url";
+  "id,name,complete_name,role,epoch,birth,death,bio,portrait_url,wikipedia_url,works_updated_at";
 const WORK_COLUMNS = "id,title,genre,publication_year,popularity,composer_id";
 
 // Supabase returns at most 1000 rows per request (Bach alone has more).
@@ -63,18 +63,19 @@ async function readThrough({ key, maxAge, download, force = false }) {
   }
 }
 
-export async function getComposerCatalog() {
+// The copy on the device is used for a day. isFresh asks the server first.
+export async function getComposerCatalog({ isFresh = false } = {}) {
   if (!hasSupabaseCredentials) {
     return [];
   }
 
   const { composers } = await readThrough({
     key: COMPOSERS_KEY,
-    maxAge: COMPOSERS_MAX_AGE,
+    maxAge: isFresh ? 0 : COMPOSERS_MAX_AGE,
     download: async () => {
       const { data, error } = await supabase
         .from("composers")
-        .select("id,name,complete_name,epoch")
+        .select("id,name,complete_name,role,epoch,works_updated_at")
         .order("name", { ascending: true });
 
       if (error) {
@@ -102,15 +103,29 @@ async function fetchComposer(composerId) {
   return data;
 }
 
+// Works were added or corrected after this copy was saved.
+function isOutdated(entry, composers) {
+  const listed = composers.find(({ id }) => id === entry.composer.id);
+  return Boolean(
+    listed && listed.works_updated_at !== entry.composer.works_updated_at,
+  );
+}
+
 // Composer details with all their works: { composer, works, savedAt }.
 export async function getComposerWithWorks(composerId, { force } = {}) {
   if (!hasSupabaseCredentials || !composerId) {
     return { composer: null, works: [] };
   }
 
+  const key = WORKS_PREFIX + composerId;
+  const [local, composers] = await Promise.all([
+    readLocal(key).catch(() => undefined),
+    getComposerCatalog().catch(() => []),
+  ]);
+
   return readThrough({
-    key: WORKS_PREFIX + composerId,
-    maxAge: WORKS_MAX_AGE,
+    key,
+    maxAge: local && isOutdated(local, composers) ? 0 : WORKS_MAX_AGE,
     force,
     download: async () => {
       const [composer, works] = await Promise.all([
@@ -219,15 +234,33 @@ export function removeLocalCatalog() {
   return clearLocal();
 }
 
-// Import needs every title. Downloads the catalog only when it is incomplete.
-export async function getFullWorksIndex(onProgress) {
-  const [composers, downloadedIds] = await Promise.all([
-    getComposerCatalog(),
-    getDownloadedComposerIds(),
-  ]);
+export async function downloadComposers(composerIds, onProgress) {
+  for (const [index, composerId] of composerIds.entries()) {
+    onProgress(index / composerIds.length);
+    await getComposerWithWorks(composerId, { force: true });
+  }
+}
 
-  if (downloadedIds.length < composers.length) {
+const MAX_SINGLE_DOWNLOADS = 25;
+
+// Import needs every title, up to date. Downloads only what is missing or old,
+// or everything at once when that is a lot.
+export async function getFullWorksIndex(onProgress) {
+  const [composers, entries] = await Promise.all([
+    getComposerCatalog({ isFresh: true }),
+    readAllLocal(WORKS_PREFIX),
+  ]);
+  const ready = new Set(
+    entries
+      .filter((entry) => !isOutdated(entry, composers))
+      .map((entry) => entry.composer.id),
+  );
+  const wanted = composers.map(({ id }) => id).filter((id) => !ready.has(id));
+
+  if (wanted.length > MAX_SINGLE_DOWNLOADS) {
     await downloadFullCatalog(onProgress);
+  } else if (wanted.length > 0) {
+    await downloadComposers(wanted, onProgress);
   }
 
   return getLocalWorksIndex();

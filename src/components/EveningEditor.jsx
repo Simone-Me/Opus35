@@ -1,23 +1,31 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { formatDay, msg, t } from "../lib/i18n";
+import { CREDIT_FIELDS, STAGING_FIELDS } from "../lib/eveningFields";
+import { getImportKind } from "../lib/importKinds";
+import SoloistLines from "./SoloistLines";
 import WorkPicker from "./WorkPicker";
 
-const TEXT_FIELDS = [
-  { name: "place", label: msg("Place") },
-  { name: "orchestra", label: msg("Orchestra") },
-  { name: "conductor", label: msg("Conductor") },
-  { name: "stageDirector", label: msg("Stage director") },
-];
+const PLACE_FIELD = { name: "place", label: msg("Place") };
+const STAGING_NAMES = new Set(STAGING_FIELDS.map((field) => field.name));
 
 // Edits one evening with all its works. Used to review imports and to correct
-// the program of a concert that has just taken place.
+// the program of a concert that has just taken place. An imported item can also
+// be a record or a wish ("kind"), which have fewer fields and need no date.
 function EveningEditor({ evening, title, saveLabel, onSave, onClose }) {
   const [draft, setDraft] = useState(evening);
   const [isPicking, setIsPicking] = useState(evening.works.length === 0);
   const [pickerQuery, setPickerQuery] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
+
+  const category = getImportKind(draft.kind)?.category || "heard";
+  const isConcert = category === "heard";
+  const fields = isConcert
+    ? [PLACE_FIELD, ...CREDIT_FIELDS]
+    : category === "bought"
+      ? CREDIT_FIELDS.filter((field) => !STAGING_NAMES.has(field.name))
+      : [];
 
   function update(name, value) {
     setDraft((previous) => ({ ...previous, [name]: value }));
@@ -59,7 +67,7 @@ function EveningEditor({ evening, title, saveLabel, onSave, onClose }) {
   async function handleSubmit(event) {
     event.preventDefault();
 
-    if (!draft.date) {
+    if (isConcert && !draft.date) {
       setError(msg("Add the date of the concert."));
       return;
     }
@@ -73,7 +81,12 @@ function EveningEditor({ evening, title, saveLabel, onSave, onClose }) {
     setIsSaving(true);
 
     try {
-      await onSave({ ...draft, isYearGuessed: false, isNameGuessed: false });
+      await onSave({
+        ...draft,
+        vocals: draft.vocals.filter((line) => line.name?.trim()),
+        isYearGuessed: false,
+        isNameGuessed: false,
+      });
     } catch (saveError) {
       setError(saveError.message);
       setIsSaving(false);
@@ -88,8 +101,8 @@ function EveningEditor({ evening, title, saveLabel, onSave, onClose }) {
 
         <form onSubmit={handleSubmit}>
           <div className="form-grid">
-            <label className="form-field">
-              <span>{t("Date")}</span>
+            {category !== "alert" && <label className="form-field">
+              <span>{isConcert ? t("Date") : t("Date acquired")}</span>
               <input
                 className="input"
                 type="date"
@@ -101,7 +114,7 @@ function EveningEditor({ evening, title, saveLabel, onSave, onClose }) {
                   {t("The year was not written: check it.")}
                 </span>
               )}
-            </label>
+            </label>}
             {draft.dateOptions?.length > 1 && (
               <div className="form-field">
                 <span>{t("Which evening?")}</span>
@@ -119,7 +132,7 @@ function EveningEditor({ evening, title, saveLabel, onSave, onClose }) {
                 </div>
               </div>
             )}
-            {TEXT_FIELDS.map((field) => (
+            {fields.map((field) => (
               <label className="form-field" key={field.name}>
                 <span>{t(field.label)}</span>
                 <input
@@ -133,27 +146,13 @@ function EveningEditor({ evening, title, saveLabel, onSave, onClose }) {
             ))}
           </div>
 
-          {draft.vocals?.length > 0 && (
+          {category !== "alert" && (
             <>
               <h3>{t("Singers and soloists")}</h3>
-              <div className="companion-chips">
-                {draft.vocals.map((line, index) => (
-                  <button
-                    type="button"
-                    className="companion-chip"
-                    key={`${line.role}-${line.name}-${index}`}
-                    aria-label={t("Remove {name}", { name: line.name })}
-                    onClick={() =>
-                      update(
-                        "vocals",
-                        draft.vocals.filter((_, position) => position !== index),
-                      )
-                    }
-                  >
-                    {t(line.role)}: {line.name} ×
-                  </button>
-                ))}
-              </div>
+              <SoloistLines
+                lines={draft.vocals}
+                onChange={(lines) => update("vocals", lines)}
+              />
             </>
           )}
 
@@ -205,7 +204,7 @@ function EveningEditor({ evening, title, saveLabel, onSave, onClose }) {
                       <button
                         type="button"
                         className="btn btn-small"
-                        onClick={() => openPicker(item.composerName)}
+                        onClick={() => openPicker(item.composerName || item.title)}
                       >
                         {t("Search")}
                       </button>

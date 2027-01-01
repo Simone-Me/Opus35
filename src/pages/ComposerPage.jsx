@@ -1,12 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext, useParams } from "react-router-dom";
-import IconStreamlineUltimateBinocular from "~icons/streamline-ultimate/binocular";
-import IconStreamlineUltimateCdPlaying from "~icons/streamline-ultimate/cd-playing";
 import IconStreamlineUltimateMusicOnOff1 from "~icons/streamline-ultimate/music-on-off-1";
-import IconStreamlineUltimateSafetyDrownHand from "~icons/streamline-ultimate/safety-drown-hand";
-import IconStreamlineUltimateSmileySmile1Bold from "~icons/streamline-ultimate/smiley-smile-1-bold";
 import CategoryModal from "../components/CategoryModal";
+import { STICKERS } from "../components/profile/stickers";
 import { getConcerts, getConcertStatus } from "../lib/concerts";
+import { getRecords } from "../lib/records";
 import {
   CATEGORIES,
   CATEGORY_ORDER,
@@ -26,7 +24,7 @@ import {
 import {
   getUserLogs,
   removeConcert,
-  removeUserLogCategory,
+  removeRecord,
   toggleUserLogCategory,
 } from "../services/logService";
 import { saveCategoryWithInvites } from "../services/socialService";
@@ -35,29 +33,34 @@ import { formatDay, msg, t, tRich } from "../lib/i18n";
 const COMPOSER_NOTE_MAX_LENGTH = 500;
 const WORK_ACTION_FILTERS = ["heard", "favorite", "bought", "alert"];
 
+// The same symbols as in the profile.
+const STICKER_ICONS = Object.fromEntries(
+  STICKERS.map(({ key, Icon }) => [key, Icon]),
+);
+
 const WORK_ACTION_METADATA = {
   heard: {
-    icon: IconStreamlineUltimateBinocular,
+    icon: STICKER_ICONS.heard,
     actionLabel: msg("attended"),
     filterLabel: msg("Attended"),
     hint: msg("attended a performance of the opus"),
   },
   bought: {
-    icon: IconStreamlineUltimateCdPlaying,
+    icon: STICKER_ICONS.bought,
     actionLabel: msg("own"),
     filterLabel: msg("Record"),
     hint: msg("bought a recording of the opus"),
   },
   favorite: {
-    icon: IconStreamlineUltimateSmileySmile1Bold,
+    icon: STICKER_ICONS.favorite,
     actionLabel: msg("favorite"),
     filterLabel: msg("Favorite"),
     hint: msg("marked as a favorite"),
   },
   alert: {
-    icon: IconStreamlineUltimateSafetyDrownHand,
-    actionLabel: msg("alert"),
-    filterLabel: msg("Alert"),
+    icon: STICKER_ICONS.alert,
+    actionLabel: msg("wishlist"),
+    filterLabel: msg("Wishlist"),
     hint: msg("interested to go to a performance or buy a record"),
   },
 };
@@ -297,17 +300,11 @@ function ComposerPage() {
     const values = new Set(["Philharmonie de Paris", "Opera de Paris"]);
 
     logs.forEach((log) => {
-      const recordPlace = log?.details?.bought?.place;
-
-      getConcerts(log).forEach((concert) => {
-        if (concert.place) {
-          values.add(concert.place);
+      [...getConcerts(log), ...getRecords(log)].forEach(({ place }) => {
+        if (place) {
+          values.add(place);
         }
       });
-
-      if (recordPlace) {
-        values.add(recordPlace);
-      }
     });
 
     return Array.from(values).sort((left, right) => left.localeCompare(right));
@@ -393,15 +390,12 @@ function ComposerPage() {
     }
 
     if (DETAILED_CATEGORIES.includes(category)) {
-      const existingLog = workLogLookup.get(workId);
-      const existingDetails = existingLog?.details?.[category] || {};
-
       setModalState({
         isOpen: true,
         category,
         workId,
         workTitle,
-        initialValues: existingDetails,
+        initialValues: {},
       });
       return;
     }
@@ -450,7 +444,7 @@ function ComposerPage() {
     }
   }
 
-  async function handleModalRemove(concert) {
+  async function handleModalRemove(entry) {
     if (!user?.id || !modalState.workId || !modalState.category) {
       return;
     }
@@ -462,13 +456,13 @@ function ComposerPage() {
         await removeConcert({
           userId: user.id,
           workId: modalState.workId,
-          concertId: concert.id,
+          concertId: entry.id,
         });
       } else {
-        await removeUserLogCategory({
+        await removeRecord({
           userId: user.id,
           workId: modalState.workId,
-          category: modalState.category,
+          recordId: entry.id,
         });
       }
       setModalState({
@@ -478,7 +472,7 @@ function ComposerPage() {
         workTitle: "",
         initialValues: {},
       });
-      await refreshLogs();
+      await Promise.all([refreshLogs(), refreshEvenings()]);
     } catch (removeError) {
       setError(removeError.message);
     } finally {
@@ -599,7 +593,11 @@ function ComposerPage() {
         <div>
           <h1>{composerDisplayName}</h1>
           <p className="text-muted">
-            {t(composer.epoch || "Unknown epoch")}
+            {t(
+              composer.role === "choreographer"
+                ? "Choreographer"
+                : composer.epoch || "Unknown epoch",
+            )}
             {composer.birth ? ` · ${composer.birth}` : ""}
             {composer.death ? ` - ${composer.death}` : ""}
           </p>
@@ -942,7 +940,9 @@ function ComposerPage() {
         hasUsername={Boolean(social.username)}
         workTitle={modalState.workTitle}
         initialValues={modalState.initialValues}
-        concerts={getConcerts(workLogLookup.get(modalState.workId))}
+        entries={(modalState.category === "bought" ? getRecords : getConcerts)(
+          workLogLookup.get(modalState.workId),
+        )}
         placeOptions={placeOptions}
         onClose={() =>
           setModalState({
@@ -955,13 +955,6 @@ function ComposerPage() {
         }
         onSave={handleModalSave}
         onRemove={handleModalRemove}
-        canRemove={Boolean(
-          modalState.workId &&
-          modalState.category &&
-          workLogLookup
-            .get(modalState.workId)
-            ?.categories?.includes(modalState.category),
-        )}
       />
     </main>
   );

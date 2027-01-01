@@ -26,7 +26,7 @@ export const COMPOSER_ALIASES = {
 // Surnames that are also common words or common performers' names: alone, they
 // count only next to a matching work, or when they fill the whole line.
 export const AMBIGUOUS_SURNAMES = new Set(
-  "adams arnold barber berg biber byrd cage carter chavez cui falla field glass gomes gould hanson harris herbert marais marcello nono part reich salieri schmidt schuman sor suk taverner victoria walton wolf".split(
+  "adam adams arnold barber berg biber byrd cage carter chavez cui ek eyal falla field glass gomes gould hanson harris herbert marais marcello nono part reich richter salieri schmidt schuman sor suk taverner victoria walton wolf".split(
     " ",
   ),
 );

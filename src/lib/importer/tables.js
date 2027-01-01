@@ -1,7 +1,16 @@
 import { fold } from "./normalize.js";
 
+// The first column that fits wins: the staging ones come before "stage" and
+// "escena", which would also fit "stage design" and "escenografia".
 const COLUMNS = {
   date: /^(date|data|fecha|datum|day|jour|giorno|dia)\b/,
+  setDesigner: /^(set|scenogra|escenogra|decor|stage design)/,
+  costumeDesigner: /^(costum|vestuario|kostum)/,
+  lightingDesigner: /^(light|lumiere|luci|iluminacion|licht)/,
+  choreographer: /^(chor?eogra|choregra|coreogra)/,
+  company: /^(dance company|company|compagni|compania|corps de ballet|corpo di ballo)/,
+  soloists: /^(solo|singer|chanteu|cantant|cast\b|interpret)/,
+  format: /^(format|support|supporto|soporte)/,
   place: /^(place|venue|lieu|luogo|lugar|location|sala|salle|hall|ort|theatre|teatro)\b/,
   orchestra: /^(orchestr|orquesta|ensemble|formation)/,
   conductor: /^(conductor|chef|direttore|direction|direzione|dirigent|director|direccion)/,
@@ -36,7 +45,8 @@ function splitRow(line, delimiter) {
 
 // A list exported from a spreadsheet: the first row names the columns.
 // Returns [{ date, preset, composer, work, lines }], or null when the text is not such a list.
-export function readTable(text) {
+// Lists of records and of music have no column with the date.
+export function readTable(text, { needsDate = true } = {}) {
   const lines = text.split(/\r?\n/).filter((line) => line.trim());
   const delimiter = ["\t", ";", ","].find(
     (candidate) => (lines[0] || "").split(candidate).length > 1,
@@ -50,7 +60,7 @@ export function readTable(text) {
     Object.keys(COLUMNS).find((field) => COLUMNS[field].test(fold(title))),
   );
 
-  if (!fields.includes("date") || new Set(fields.filter(Boolean)).size < 2) {
+  if ((needsDate ? !fields.includes("date") : !fields.includes("work")) || new Set(fields.filter(Boolean)).size < 2) {
     return null;
   }
 

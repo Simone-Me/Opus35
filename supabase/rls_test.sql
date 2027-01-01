@@ -87,6 +87,41 @@ begin
     v_blocked := true;
   end;
   assert v_blocked, 'Invitations are readable directly';
+
+  -- Catalog requests are reachable only through functions.
+  v_blocked := false;
+  begin
+    select count(*) into v_rows from public.catalog_request_users;
+    v_blocked := v_rows = 0;
+  exception when insufficient_privilege then
+    v_blocked := true;
+  end;
+  assert v_blocked, 'Catalog requests are readable directly';
+
+  perform public.request_catalog_works('[{"composer": "Rls", "title": "Rls"}]');
+  v_blocked := false;
+  begin
+    perform public.get_open_catalog_requests();
+  exception when raise_exception then
+    v_blocked := true;
+  end;
+  assert v_blocked, 'B reads the requests of everybody';
+
+  v_blocked := false;
+  begin
+    perform public.resolve_catalog_request(gen_random_uuid(), null);
+  exception when raise_exception then
+    v_blocked := sqlerrm like 'Only the creator%';
+  end;
+  assert v_blocked, 'B answers catalog requests';
+
+  v_blocked := false;
+  begin
+    insert into public.app_admins (user_id) values ('00000000-0000-0000-0000-0000000000b2');
+  exception when insufficient_privilege then
+    v_blocked := true;
+  end;
+  assert v_blocked, 'B becomes the admin';
 end;
 $$;
 

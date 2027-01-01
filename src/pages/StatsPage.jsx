@@ -214,11 +214,14 @@ function StatsPage() {
 
   const heardLogs = useMemo(
     () =>
-      logs.flatMap((log) =>
+      logs
+        .flatMap((log) =>
         getConcerts(log)
           .filter((concert) => getConcertStatus(concert) === "attended")
           .map((concert) => ({ ...log, concert })),
-      ),
+      )
+        // Dance shows have a choreographer in place of a composer.
+        .filter((log) => extractComposer(log.works).role !== "choreographer"),
     [logs],
   );
 

@@ -41,11 +41,12 @@ For each product change (UI, behavior, data model, security, migrations, or depl
 
 ### Route map
 
-- `/browse`: Composer catalog with search + epoch filter
+- `/browse`: Composers and choreographers, with search, epoch and first letter
 - `/composer/:composerId`: Composer profile, biography, works, user categories
 - `/zibaldone`: Flat index of all works with search/filter/sort/pagination
-- `/profile`: User log entries by tab/category, edit and delete
-- `/import`: Import concerts from copied text, files or photos
+- `/profile`: Journal by work, evening and artist, plus notes
+- `/import`: Import concerts, records or a wishlist from copied text, files or photos
+- `/requests`: Works users asked to add to the catalog (only for the creator of the app)
 - `/stats`: User analytics from attended concerts
 - `/social`: Username, user search, shared concerts
 - `/auth`: Email/password auth (login, signup, reset, signout)
@@ -61,19 +62,16 @@ Main menu labels in UI:
 
 #### Browse
 
-- Loads all composers sorted by name
-- Search by composer name
-- Filter by epoch chip
-- Displays empty state when nothing matches
-- Empty-search state asks users to verify search text and suggests missing artists via footer contact area
-- Each card links to composer detail page (arrow button)
+- 24 composers per page, by surname, with a row of first letters, search and a menu of epochs; `Choreographers` is in the same menu
+- `Download` opens a small menu: all, choose some with checkboxes, or remove the downloads
+- When nothing matches, a form asks the creator of the app to add a composer and a work
 
 #### Composer
 
 - Loads composer details and all works for the selected composer
 - Uses `complete_name` as the main heading when available
 - Work list supports search, genre filter, and pagination
-- Work list includes a multi-select action filter (`Show all`, `Attended`, `Favorite`, `Record`, `Alert`)
+- Work list includes a multi-select action filter (`Show all`, `Attended`, `Favorite`, `Record`, `Wishlist`)
 - Each work row shows publication date (`TBD` when missing)
 - Per-work category actions are toggled via `streamline-ultimate:music-on-off-1` icon:
   - icon click opens/closes the action controls with a smooth slide animation
@@ -87,10 +85,8 @@ Main menu labels in UI:
 - Includes a `Notes` tab for private per-composer notes (owner-only, max 500 chars)
 - On phones, opening the note icon covers the work text so that all four actions are visible
 - Concert details include a `With` field to invite other users to the concert
-- Concert details include extended vocal data entry:
-  - choir/solo mini-grid with multiple lines
-  - vocal role selector (`Choir`, `Solo`, `Tenor`, etc.)
-  - vocalist/group name input (max 140 chars)
+- Concert details include singers and soloists (voice or instrument, and name) and, in a closed section, stage director, choreographer, dance company, sets, costumes and lighting. The list of fields is in `src/lib/eveningFields.js`
+- A work can have more than one record, each with its format
 - Concert/Record place supports selectable defaults and custom typed entries
 - If biography is missing, lazily invokes Edge Function to fetch Wikipedia summary
 - Biography preview is intentionally short for readability
@@ -110,10 +106,10 @@ Main menu labels in UI:
 
 #### Profile
 
-- Shows user logs expanded by category
-- Tabs: `All`, `Attended`, `Scheduled`, `Favorites`, `Records`, `Alerts`, `Notes`
-- For detailed categories (`heard`, `bought`), supports editing category-specific fields
-- Supports category deletion per work
+- Tabs: `Works`, `Evenings`, `Artists`, `Notes`
+- `Works`: one line for each work with a symbol for attended, scheduled, record, favorite and wishlist; it opens to edit or delete each entry
+- `Evenings`: works of the same date and place together, with credits; upcoming ones say how often each work was already heard. Exports all concerts to a CSV that the importer can read again
+- `Artists`: everybody seen live, by role, with the number of evenings and their list. Similar names are proposed as the same artist: joining them corrects the journal, "different" is remembered on the device (`src/lib/artists.js`)
 - Includes personal notes in dedicated `Notes` tab:
   - Add note (max 500 chars)
   - Delete note
@@ -125,15 +121,24 @@ Main menu labels in UI:
 - Once its day has passed, the bell asks whether the user went: confirm, correct the program, or remove it
 - Works with the same date and place are one question; until confirmed they do not count in the stats
 
-#### Import concerts
+#### Import
 
+- The user says first what is being added: concerts, vinyl records, CDs, or music of interest. Concerts need a date; the others go to the records or to the wishlist, one item per line or one per photo
 - Sources: pasted text, `.csv`/`.tsv`/`.txt`/`.ics` files, screenshots or photos, or by hand. No links.
 - Everything is read in the browser (`src/lib/importer`, plain rules matched with the catalog; Tesseract for photos). Texts, files and photos are never uploaded nor stored
 - Finds date, place, orchestra, conductor, stage director, singers and works; doubts are flagged
 - Review table (cards on phones): edit one concert, change a field of several, remove; only checked concerts are saved, on confirmation
 - If the journal already has a concert on the same day, each one asks what to do, and is not saved until answered: update (saved details win, missing ones are added), replace, or keep both. Logic in `src/lib/concerts.js` (`getSameDayChanges`)
-- CSV columns: date, place, orchestra, conductor, stage director, composer, work; one row per work, rows of the same date and place become one concert. Exact catalog titles are always recognised
+- Works that are not in the catalog are listed by composer, to ask for all of them at once
+- CSV columns: date, place, orchestra, conductor, stage director, choreographer, set designer, costume designer, lighting designer, dance company, soloists (`Name (role), Name (role)`), format, composer, work; one row per work, rows of the same date and place become one concert. Exact catalog titles are always recognised
 - Photo reader files are copied from `node_modules` to `public/ocr` before `dev` and `build` and downloaded only when a photo is read
+
+#### Catalog requests
+
+- Only composer and title are sent, at most 100 at a time and a limited number per day; the same work asked by more people is one request. The concert it belongs to stays on the device (`src/services/requestService.js`)
+- The creator of the app sees them in the bell and in `/requests`, corrects them and adds or declines them
+- The bell tells who asked; if the concert or record is known on that device, one tap adds the work to it
+- The creator is the user in `public.app_admins`. Add the row by hand in the SQL editor: `insert into public.app_admins values ('<user id>');`
 
 #### Social and notifications
 
@@ -146,7 +151,7 @@ Main menu labels in UI:
 
 #### Stats
 
-- Uses only attended concerts (`heard`, not scheduled)
+- Uses only attended concerts (`heard`, not scheduled), without the dance shows listed under a choreographer
 - Chart 1: top composers by listen count
 - Top-composer chart uses angled x-axis labels so long names stay readable
 - Tooltip styling uses dark theme colors for readability
@@ -192,6 +197,7 @@ Script: `scripts/seed-openopus.mjs`
 - For each composer, fetches all works and upserts into `public.works`
 - Uses chunked upserts for large payloads
 - OpenOpus provides no dates: `publication_year` comes from `data/work-dates.json`
+- What OpenOpus does not have (ballets, composers, dance shows) is in `supabase/catalog_additions.sql`. Run it again after every seed or catalog load
 - If a single composer work fetch fails, the script logs warning and continues
 
 ### 2) Runtime catalog reads
@@ -213,6 +219,7 @@ Service: `src/services/logService.js`
 - One row per `(user_id, work_id)` in `user_logs`
 - Multiple categories stored in `categories text[]`
 - `details.heard` is a list of concerts, so a work can be heard many times (older entries with a single object are still read)
+- `details.bought` is a list of records in the same way
 - Per-category metadata stored in `details jsonb` under keys like `details.heard` and `details.bought`
 - Toggling/removing categories updates arrays/details and deletes row when no categories remain
 
@@ -301,7 +308,8 @@ Schema: `supabase/schema.sql`
 ### `public.composers`
 
 - Source of truth for composer metadata
-- Key fields: `openopus_id`, `name`, `complete_name`, `epoch`, `birth`, `death`, `bio`, `wikipedia_url`, `portrait_url`
+- `role` is `composer` or `choreographer`; `works_updated_at` tells devices that their copy is old
+- Key fields: `openopus_id` (empty for our additions), `name`, `complete_name`, `epoch`, `birth`, `death`, `bio`, `wikipedia_url`, `portrait_url`
 
 ### `public.works`
 
@@ -320,7 +328,7 @@ Schema: `supabase/schema.sql`
 - Unique key: `(user_id, work_id)`
 - `categories text[]` with allowed values enforced by CHECK constraint:
   - `heard`, `favorite`, `bought`, `alert`
-- `details jsonb` for category-specific payloads. Each item of the `details.heard` list has `id`, `date`, `place`, `orchestra`, `conductor`, `stageDirector`, `vocals` (`role`, `name`), `comment`, and `scheduled: true` until a future concert is confirmed
+- `details jsonb` for category-specific payloads. Each item of the `details.heard` list has `id`, `date`, `place`, `orchestra`, `conductor`, `stageDirector`, `choreographer`, `company`, `setDesigner`, `costumeDesigner`, `lightingDesigner`, `vocals` (`role`, `name`), `comment`, and `scheduled: true` until a future concert is confirmed
 - `updated_at` maintained by trigger
 
 ### `public.profile_notes`
@@ -345,6 +353,11 @@ Schema: `supabase/schema.sql`
 
 - One row per pair of users, work and concert date, with status `pending`, `accepted` or `declined`
 - No direct client access: only through `search_users`, `invite_to_concert`, `get_my_invitations`, `respond_to_invitation`, `mark_invitation_answers_seen`, `remove_invitation`
+
+### `public.catalog_requests`, `public.catalog_request_users`, `public.app_admins`
+
+- Works asked for, who asked, and who can answer
+- No direct client access: only through `request_catalog_works`, `get_catalog_notices`, `mark_catalog_answer_seen` and, for the creator of the app, `get_open_catalog_requests` and `resolve_catalog_request`
 
 ### Indexing and search
 
@@ -400,7 +413,7 @@ Defined in `supabase/schema.sql`. To verify it, run `supabase/rls_test.sql` in t
 - Public read access: `composers`, `works`
 - Owner-only access: `user_logs`, `profile_notes` (select/insert/update/delete), `profiles` (no delete)
 - Owner-only access: `composer_notes`, `daily_recommendations` (select/insert/update/delete as needed)
-- `concert_invitations` has no direct access: only functions that check the signed-in user
+- `concert_invitations`, `catalog_requests`, `catalog_request_users` and `app_admins` have no direct access: only functions that check the signed-in user
 - Insert/update checks enforce `auth.uid()` ownership
 
 ## Setup and run
@@ -436,7 +449,10 @@ If upgrading from an earlier phase, run:
 - `supabase/migrations/202604100001_composer_notes_daily_recommendations.sql`
 - `supabase/migrations/202612270001_social.sql`
 - `supabase/migrations/202612290001_scheduled_concerts.sql`
+- `supabase/migrations/202701010001_ballets_and_requests.sql`
 - `supabase/load_catalog.sql` (composers, works and dates, loaded by the database itself)
+
+Then, in both cases, run `supabase/catalog_additions.sql` after the catalog is loaded.
 
 For password reset, add `<site-url>/auth?mode=recovery` to Supabase → Authentication → URL Configuration → Redirect URLs.
 
@@ -445,6 +461,8 @@ For password reset, add `<site-url>/auth?mode=recovery` to Supabase → Authenti
 ```bash
 npm run seed
 ```
+
+Then run `supabase/catalog_additions.sql` in the SQL editor.
 
 ### 5) Deploy enrichment function
 
@@ -554,10 +572,11 @@ src/
 supabase/
 	schema.sql       full schema + RLS + triggers + functions
 	load_catalog.sql loads the catalog from inside the database
+	catalog_additions.sql ballets, composers and dance shows missing in OpenOpus
 	migrations/      incremental schema changes
 	rls_test.sql     privacy checks
 	functions/
 		wikipedia-enrichment/
 scripts/           catalog seed, dates, biographies, translations check, photo reader files
-tests/             importer and scheduled concerts
+tests/             importer, scheduled concerts and artists
 ```

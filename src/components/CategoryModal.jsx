@@ -1,33 +1,18 @@
 import { useMemo, useState } from "react";
 import IconStreamlineUltimateArrowButtonRight1 from "~icons/streamline-ultimate/arrow-button-right-1";
-import IconStreamlineUltimateMultipleUsers1 from "~icons/streamline-ultimate/multiple-users-1";
 import { getConcertCompanions } from "../lib/companions";
 import { getConcertStatus } from "../lib/concerts";
+import { MUSIC_FIELDS, STAGING_FIELDS } from "../lib/eveningFields";
+import { RECORD_FORMATS } from "../lib/records";
 import CompanionField from "./CompanionField";
+import SoloistLines from "./SoloistLines";
 import { formatDay, msg, t } from "../lib/i18n";
 
 const DEFAULT_PLACE_OPTIONS = ["Philharmonie de Paris", "Opera de Paris"];
-const VOCAL_ROLE_OPTIONS = [
-  msg("Choir"),
-  msg("Solo"),
-  msg("Soprano"),
-  msg("Mezzo-soprano"),
-  msg("Alto"),
-  msg("Tenor"),
-  msg("Baritone"),
-  msg("Bass"),
-  msg("Countertenor"),
-  msg("Other"),
-];
-
 const FORM_FIELDS = {
-  heard: [
-    { name: "date", label: msg("Date"), type: "date" },
-    { name: "place", label: msg("Place"), type: "place" },
-    { name: "orchestra", label: msg("Orchestra"), type: "text" },
-    { name: "conductor", label: msg("Conductor"), type: "text" },
-  ],
+  heard: [],
   bought: [
+    { name: "format", label: msg("Format"), type: "format" },
     { name: "dateBought", label: msg("Date acquired"), type: "date" },
     { name: "recordingDate", label: msg("Recording date"), type: "date" },
     { name: "place", label: msg("Place"), type: "place" },
@@ -37,29 +22,8 @@ const FORM_FIELDS = {
   ],
 };
 
-function createVocalLine(line = {}) {
-  return {
-    id: line.id || `vocal-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-    role: line.role || "Choir",
-    name: line.name || "",
-  };
-}
-
-function normalizeVocals(vocalsValue) {
-  if (!Array.isArray(vocalsValue)) {
-    return [];
-  }
-
-  return vocalsValue
-    .map((item) => createVocalLine(item))
-    .filter((item) => item.role || item.name);
-}
-
-function serializeVocals(vocalsValue) {
-  return normalizeVocals(vocalsValue).map((item) => ({
-    role: item.role || "Choir",
-    name: item.name || "",
-  }));
+function getNamedLines(lines) {
+  return (lines || []).filter((line) => line.name?.trim());
 }
 
 function CategoryModalForm({
@@ -77,13 +41,12 @@ function CategoryModalForm({
 }) {
   const [values, setValues] = useState(() => ({
     ...(initialValues || {}),
-    vocals: normalizeVocals(initialValues?.vocals),
+    vocals: initialValues?.vocals || [],
   }));
   const [invitees, setInvitees] = useState([]);
   const [isSaving, setIsSaving] = useState(false);
-  const [isChoirOpen, setIsChoirOpen] = useState(values.vocals.length > 0);
-  const [isStageDirectorOpen, setIsStageDirectorOpen] = useState(
-    Boolean(values.stageDirector),
+  const [isStagingOpen, setIsStagingOpen] = useState(
+    STAGING_FIELDS.some((field) => values[field.name]),
   );
   const [isCommentOpen, setIsCommentOpen] = useState(Boolean(values.comment));
   const fields = useMemo(() => FORM_FIELDS[category] || [], [category]);
@@ -102,42 +65,6 @@ function CategoryModalForm({
     }));
   }
 
-  function addVocalLine() {
-    setIsChoirOpen(true);
-    setValues((previous) => ({
-      ...previous,
-      vocals: [...normalizeVocals(previous.vocals), createVocalLine()],
-    }));
-  }
-
-  function updateVocalLine(index, name, value) {
-    setValues((previous) => {
-      const vocals = normalizeVocals(previous.vocals);
-      const next = [...vocals];
-      next[index] = {
-        ...next[index],
-        [name]: value,
-      };
-
-      return {
-        ...previous,
-        vocals: next,
-      };
-    });
-  }
-
-  function removeVocalLine(index) {
-    setValues((previous) => {
-      const vocals = normalizeVocals(previous.vocals);
-      const next = vocals.filter((_, currentIndex) => currentIndex !== index);
-
-      return {
-        ...previous,
-        vocals: next,
-      };
-    });
-  }
-
   async function handleSubmit(event) {
     event.preventDefault();
     setIsSaving(true);
@@ -145,7 +72,7 @@ function CategoryModalForm({
     const details = { ...values };
 
     if (category === "heard") {
-      details.vocals = serializeVocals(values.vocals);
+      details.vocals = getNamedLines(values.vocals);
     } else {
       delete details.vocals;
     }
@@ -197,98 +124,26 @@ function CategoryModalForm({
                 </datalist>
               </label>
 
-              <label className="form-field">
-                <span>{t("Orchestra")}</span>
-                <input
-                  className="input"
-                  type="text"
-                  value={values.orchestra || ""}
-                  onChange={(event) =>
-                    updateValue("orchestra", event.target.value)
-                  }
-                />
-              </label>
-
-              <label className="form-field heard-director-field">
-                <span>{t("Conductor")}</span>
-                <input
-                  className="input"
-                  type="text"
-                  value={values.conductor || ""}
-                  onChange={(event) =>
-                    updateValue("conductor", event.target.value)
-                  }
-                />
-              </label>
+              {MUSIC_FIELDS.map((field) => (
+                <label className="form-field" key={field.name}>
+                  <span>{t(field.label)}</span>
+                  <input
+                    className="input"
+                    type="text"
+                    value={values[field.name] || ""}
+                    onChange={(event) =>
+                      updateValue(field.name, event.target.value)
+                    }
+                  />
+                </label>
+              ))}
 
               <div className="form-field heard-choir-field">
-                <div className="heard-field-head">
-                  <span>
-                    {t("Choir")}{" "}
-                    <IconStreamlineUltimateMultipleUsers1
-                      aria-hidden="true"
-                      height="16"
-                      width="16"
-                    />
-                  </span>
-                  <button
-                    className="btn btn-small heard-symbol-btn"
-                    type="button"
-                    onClick={addVocalLine}
-                    aria-label={t("Add choir line")}
-                  >
-                    <IconStreamlineUltimateArrowButtonRight1
-                      aria-hidden="true"
-                      height="16"
-                      width="16"
-                    />
-                  </button>
-                </div>
-
-                {isChoirOpen && (
-                  <div className="choir-section">
-                    <div className="choir-grid">
-                      {normalizeVocals(values.vocals).map((line, index) => (
-                        <div className="choir-row" key={line.id}>
-                          <select
-                            className="select"
-                            value={line.role || "Choir"}
-                            onChange={(event) =>
-                              updateVocalLine(index, "role", event.target.value)
-                            }
-                          >
-                            {VOCAL_ROLE_OPTIONS.map((role) => (
-                              <option key={role} value={role}>
-                                {t(role)}
-                              </option>
-                            ))}
-                          </select>
-
-                          <input
-                            className="input"
-                            maxLength={140}
-                            placeholder={t("Name(s) of singer, soloist, or choir")}
-                            type="text"
-                            value={line.name || ""}
-                            onChange={(event) =>
-                              updateVocalLine(index, "name", event.target.value)
-                            }
-                          />
-
-                          <button
-                            className="btn btn-small"
-                            type="button"
-                            onClick={() => removeVocalLine(index)}
-                          >{t("Remove")}</button>
-                        </div>
-                      ))}
-
-                      {normalizeVocals(values.vocals).length === 0 && (
-                        <p className="text-muted">{t("Click the arrow icon to add one or more lines.")}</p>
-                      )}
-                    </div>
-                  </div>
-                )}
+                <span>{t("Singers and soloists")}</span>
+                <SoloistLines
+                  lines={values.vocals}
+                  onChange={(lines) => updateValue("vocals", lines)}
+                />
               </div>
 
               <CompanionField
@@ -305,14 +160,13 @@ function CategoryModalForm({
 
               <div className="form-field heard-metteur-field">
                 <div className="heard-field-head">
-                  <span>{t("Stage director")}</span>
+                  <span>{t("Staging and dance")}</span>
                   <button
                     className="btn btn-small heard-symbol-btn"
                     type="button"
-                    onClick={() =>
-                      setIsStageDirectorOpen((previous) => !previous)
-                    }
-                    aria-label={t("Toggle stage director input")}
+                    aria-expanded={isStagingOpen}
+                    onClick={() => setIsStagingOpen((previous) => !previous)}
+                    aria-label={t("Staging and dance")}
                   >
                     <IconStreamlineUltimateArrowButtonRight1
                       aria-hidden="true"
@@ -322,16 +176,22 @@ function CategoryModalForm({
                   </button>
                 </div>
 
-                {isStageDirectorOpen && (
-                  <input
-                    className="input"
-                    type="text"
-                    value={values.stageDirector || ""}
-                    placeholder={t("Name of stage director")}
-                    onChange={(event) =>
-                      updateValue("stageDirector", event.target.value)
-                    }
-                  />
+                {isStagingOpen && (
+                  <div className="form-grid">
+                    {STAGING_FIELDS.map((field) => (
+                      <label className="form-field" key={field.name}>
+                        <span>{t(field.label)}</span>
+                        <input
+                          className="input"
+                          type="text"
+                          value={values[field.name] || ""}
+                          onChange={(event) =>
+                            updateValue(field.name, event.target.value)
+                          }
+                        />
+                      </label>
+                    ))}
+                  </div>
                 )}
               </div>
 
@@ -377,6 +237,21 @@ function CategoryModalForm({
                         updateValue(field.name, event.target.value)
                       }
                     />
+                  ) : field.type === "format" ? (
+                    <select
+                      className="select"
+                      value={values.format || ""}
+                      onChange={(event) =>
+                        updateValue("format", event.target.value)
+                      }
+                    >
+                      <option value="">{t("Not specified")}</option>
+                      {RECORD_FORMATS.map((format) => (
+                        <option key={format} value={format}>
+                          {t(format)}
+                        </option>
+                      ))}
+                    </select>
                   ) : field.type === "place" ? (
                     <>
                       <input
@@ -412,7 +287,7 @@ function CategoryModalForm({
           <div className="modal-actions">
             {canRemove && (
               <button type="button" className="btn" onClick={() => onRemove(values)}>
-                {category === "heard" ? t("Remove concert") : t("Remove category")}
+                {category === "heard" ? t("Remove concert") : t("Remove record")}
               </button>
             )}
             <button type="button" className="btn" onClick={onClose}>{t("Cancel")}</button>
@@ -430,29 +305,40 @@ function CategoryModalForm({
   );
 }
 
-function ConcertList({ workTitle, concerts, onSelect, onClose }) {
+function describeEntry(entry, category) {
+  const values =
+    category === "heard"
+      ? [
+          entry.date ? formatDay(entry.date) : t("No date"),
+          entry.place,
+          entry.orchestra,
+          getConcertStatus(entry) !== "attended" && t("Scheduled"),
+        ]
+      : [
+          t(entry.format || "Record"),
+          entry.orchestra,
+          entry.conductor,
+          entry.comment,
+        ];
+  return values.filter(Boolean).join(" · ");
+}
+
+function EntryList({ category, workTitle, entries, onSelect, onClose }) {
+  const isConcert = category === "heard";
+
   return (
     <div className="modal-overlay" role="dialog" aria-modal="true">
       <div className="modal-card">
-        <h2>{t("Your concerts")}</h2>
+        <h2>{isConcert ? t("Your concerts") : t("Your records")}</h2>
         <p className="text-muted">{workTitle}</p>
         <ul className="user-list">
-          {concerts.map((concert) => (
-            <li className="user-row" key={concert.id}>
-              <span>
-                {[
-                  concert.date ? formatDay(concert.date) : t("No date"),
-                  concert.place,
-                  concert.orchestra,
-                  getConcertStatus(concert) !== "attended" && t("Scheduled"),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
+          {entries.map((entry) => (
+            <li className="user-row" key={entry.id}>
+              <span>{describeEntry(entry, category)}</span>
               <button
                 type="button"
                 className="btn btn-small"
-                onClick={() => onSelect(concert)}
+                onClick={() => onSelect(entry)}
               >{t("Edit")}</button>
             </li>
           ))}
@@ -463,45 +349,40 @@ function ConcertList({ workTitle, concerts, onSelect, onClose }) {
             type="button"
             className="btn btn-primary"
             onClick={() => onSelect({})}
-          >{t("Add another concert")}</button>
+          >
+            {isConcert ? t("Add another concert") : t("Add another record")}
+          </button>
         </div>
       </div>
     </div>
   );
 }
 
-function ConcertModal({ concerts, ...props }) {
-  const [selected, setSelected] = useState(concerts.length === 0 ? {} : null);
+function EntryModal(props) {
+  const { entries } = props;
+  const [selected, setSelected] = useState(entries.length === 0 ? {} : null);
 
-  if (!selected) {
-    return (
-      <ConcertList
-        workTitle={props.workTitle}
-        concerts={concerts}
-        onSelect={setSelected}
-        onClose={props.onClose}
-      />
-    );
-  }
-
-  return (
+  return selected ? (
     <CategoryModalForm
       {...props}
       initialValues={selected}
       canRemove={Boolean(selected.id)}
     />
+  ) : (
+    <EntryList {...props} onSelect={setSelected} />
   );
 }
 
 // Mounted only while open, so every opening starts from fresh values.
-// With "concerts" the user first picks which one to edit, or adds another.
-function CategoryModal({ isOpen, concerts, ...props }) {
+// With "entries" (concerts or records) the user first picks which one to edit,
+// or adds another.
+function CategoryModal({ isOpen, ...props }) {
   if (!isOpen || !FORM_FIELDS[props.category]) {
     return null;
   }
 
-  return props.category === "heard" && concerts ? (
-    <ConcertModal {...props} concerts={concerts} />
+  return props.entries ? (
+    <EntryModal {...props} />
   ) : (
     <CategoryModalForm {...props} />
   );

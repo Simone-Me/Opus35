@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import IconStreamlineUltimateArrowThickRightBottomCorner3 from "~icons/streamline-ultimate/arrow-thick-right-bottom-corner-3";
-import IconDownload from "~icons/streamline-ultimate/download-bottom";
 import CatalogDownload from "../components/CatalogDownload";
+import MissingWorkForm from "../components/MissingWorkForm";
+import Pager from "../components/Pager";
+import { t } from "../lib/i18n";
+import { fold } from "../lib/importer/normalize";
 import {
   getComposerCatalog,
-  getComposerWithWorks,
   getDownloadedComposerIds,
 } from "../services/catalogService";
-import { t } from "../lib/i18n";
+
+const PAGE_SIZE = 24;
+const CHOREOGRAPHERS = "choreographers";
+
+// "(LA)HORDE" is under L, "Čiurlionis" under C.
+function getLetter(composer) {
+  return (fold(composer.name).match(/[a-z]/)?.[0] || "#").toUpperCase();
+}
 
 function LoadingCatalog() {
   return (
@@ -16,7 +24,6 @@ function LoadingCatalog() {
       {Array.from({ length: 6 }).map((_, index) => (
         <article className="composer-card" key={index}>
           <div className="skeleton skeleton-title" />
-          <div className="skeleton skeleton-line" />
           <div className="skeleton skeleton-line" />
         </article>
       ))}
@@ -27,30 +34,20 @@ function LoadingCatalog() {
 function BrowsePage() {
   const [catalog, setCatalog] = useState([]);
   const [query, setQuery] = useState("");
-  const [epochFilter, setEpochFilter] = useState("all");
+  const [group, setGroup] = useState("");
+  const [letter, setLetter] = useState("");
+  const [page, setPage] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
-
   const [downloadedIds, setDownloadedIds] = useState(() => new Set());
-  const [downloadingId, setDownloadingId] = useState(null);
-
-  const trimmedQuery = query.trim();
+  // Composers ticked to download, or null when not choosing.
+  const [selected, setSelected] = useState(null);
 
   useEffect(() => {
-    async function loadCatalog() {
-      try {
-        setError("");
-        setIsLoading(true);
-        const data = await getComposerCatalog();
-        setCatalog(data);
-      } catch (loadError) {
-        setError(loadError.message);
-      } finally {
-        setIsLoading(false);
-      }
-    }
-
-    loadCatalog();
+    getComposerCatalog()
+      .then(setCatalog)
+      .catch((loadError) => setError(loadError.message))
+      .finally(() => setIsLoading(false));
   }, []);
 
   const refreshDownloaded = useCallback(async () => {
@@ -63,154 +60,187 @@ function BrowsePage() {
       .catch((readError) => setError(readError.message));
   }, []);
 
-  async function handleDownload(composer) {
-    setDownloadingId(composer.id);
-    setError("");
+  const epochs = useMemo(
+    () =>
+      [...new Set(catalog.map(({ epoch }) => epoch).filter(Boolean))].sort(
+        (left, right) => left.localeCompare(right),
+      ),
+    [catalog],
+  );
 
-    try {
-      await getComposerWithWorks(composer.id, { force: true });
-      await refreshDownloaded();
-    } catch (downloadError) {
-      setError(downloadError.message);
-    } finally {
-      setDownloadingId(null);
+  // By surname, accents aside. The letters are those of this list.
+  const matching = useMemo(() => {
+    const text = fold(query).trim();
+    return catalog
+      .filter((composer) => {
+        const inGroup =
+          !group ||
+          (group === CHOREOGRAPHERS
+            ? composer.role === "choreographer"
+            : composer.epoch === group);
+        return (
+          inGroup &&
+          fold(`${composer.name} ${composer.complete_name || ""}`).includes(text)
+        );
+      })
+      .sort((left, right) =>
+        fold(left.name)
+          .replace(/^[^a-z]+/, "")
+          .localeCompare(fold(right.name).replace(/^[^a-z]+/, "")),
+      );
+  }, [catalog, query, group]);
+  const letters = [...new Set(matching.map(getLetter))];
+  const activeLetter = letters.includes(letter) ? letter : "";
+  const found = activeLetter
+    ? matching.filter((composer) => getLetter(composer) === activeLetter)
+    : matching;
+  const pageCount = Math.max(1, Math.ceil(found.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+
+  function toggleSelected(composerId) {
+    const next = new Set(selected);
+
+    if (!next.delete(composerId)) {
+      next.add(composerId);
     }
+
+    setSelected(next);
   }
 
-  const availableEpochs = useMemo(() => {
-    const values = new Set();
-
-    catalog.forEach((composer) => {
-      if (composer.epoch) {
-        values.add(composer.epoch);
-      }
-    });
-
-    return Array.from(values).sort((left, right) => left.localeCompare(right));
-  }, [catalog]);
-
-  const filteredCatalog = useMemo(() => {
-    const normalizedQuery = trimmedQuery.toLowerCase();
-
-    return catalog.filter((composer) => {
-      const matchesEpoch =
-        epochFilter === "all" || composer.epoch === epochFilter;
-      const matchesSearch =
-        !normalizedQuery ||
-        `${composer.name || ""} ${composer.complete_name || ""}`
-          .toLowerCase()
-          .includes(normalizedQuery);
-
-      return matchesEpoch && matchesSearch;
-    });
-  }, [catalog, trimmedQuery, epochFilter]);
+  function changePage(next) {
+    setPage(next);
+    window.scrollTo({ top: 0 });
+  }
 
   return (
     <main className="page">
-      <div className="page-header">
-        <div>
-          <h1>{t("Composers")}</h1>
-          <p className="text-muted">{t("Lightweight home view. Open each composer to see full opus details.")}</p>
-        </div>
-        <label className="search-wrap">
-          <input
-            className="input"
-            type="search"
-            placeholder={t("Search composer")}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
+      <h1>{t("Composers")}</h1>
+
+      <div className="browse-toolbar">
+        <input
+          className="input"
+          type="search"
+          aria-label={t("Search composer")}
+          placeholder={t("Search composer")}
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setLetter("");
+            setPage(1);
+          }}
+        />
+        <select
+          className="select"
+          aria-label={t("Epoch")}
+          value={group}
+          onChange={(event) => {
+            setGroup(event.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">{t("All epochs")}</option>
+          {epochs.map((epoch) => (
+            <option key={epoch} value={epoch}>
+              {t(epoch)}
+            </option>
+          ))}
+          <option value={CHOREOGRAPHERS}>{t("Choreographers")}</option>
+        </select>
       </div>
 
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error">{t(error)}</div>}
 
-      <div className="filter-chip-row">
-        <span className="text-muted">{t("Epoch")}</span>
-        <button
-          className={`chip ${epochFilter === "all" ? "active" : ""}`}
-          onClick={() => setEpochFilter("all")}
-        >{t("All")}</button>
-        {availableEpochs.map((epoch) => (
+      <nav className="letter-row" aria-label={t("First letter")}>
+        {letters.map((item) => (
           <button
-            key={epoch}
-            className={`chip ${epochFilter === epoch ? "active" : ""}`}
-            onClick={() => setEpochFilter(epoch)}
+            key={item}
+            type="button"
+            className={`letter-btn ${item === activeLetter ? "active" : ""}`}
+            aria-pressed={item === activeLetter}
+            onClick={() => {
+              setLetter(item === activeLetter ? "" : item);
+              setPage(1);
+            }}
           >
-            {t(epoch)}
+            {item}
           </button>
         ))}
+      </nav>
+
+      <div className={`browse-summary ${selected ? "is-selecting" : ""}`}>
+        {!selected && (
+          <p className="text-muted">
+            {t("{count} composers found.", { count: found.length })}
+          </p>
+        )}
+        <CatalogDownload
+          downloadedCount={downloadedIds.size}
+          totalCount={catalog.length}
+          onChange={refreshDownloaded}
+          selected={selected}
+          onSelect={setSelected}
+        />
       </div>
-
-      <CatalogDownload
-        downloadedCount={downloadedIds.size}
-        totalCount={catalog.length}
-        onChange={refreshDownloaded}
-      />
-
-      <p className="text-muted">{t("{count} composers found.", { count: filteredCatalog.length })}</p>
 
       {isLoading ? (
         <LoadingCatalog />
       ) : (
-        <section className="composer-grid">
-          {filteredCatalog.map((composer) => (
-            <article
-              className="composer-card composer-card-row"
-              key={composer.id}
-            >
-              <div className="composer-card-main">
-                <h2 className="composer-title">{composer.name}</h2>
-                <p className="composer-meta">
-                  {t(composer.epoch || "Unknown period")}
-                  {downloadedIds.has(composer.id) && ` · ${t("on this device")}`}
-                </p>
-              </div>
+        <>
+          <section className="composer-grid">
+            {found
+              .slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+              .map((composer) => {
+                const isDownloaded = downloadedIds.has(composer.id);
+                const content = (
+                  <>
+                    <span className="composer-title">{composer.name}</span>
+                    <span className="composer-meta">
+                      {t(
+                        composer.role === "choreographer"
+                          ? "Choreographer"
+                          : composer.epoch || "Unknown period",
+                      )}
+                      {isDownloaded && ` · ${t("on this device")}`}
+                    </span>
+                  </>
+                );
 
-              <div className="composer-card-actions">
-                {!downloadedIds.has(composer.id) && (
-                  <button
-                    type="button"
-                    className="btn"
-                    aria-label={t("Download all works by {name}", { name: composer.name })}
-                    title={t("Download all works on this device")}
-                    disabled={downloadingId !== null}
-                    onClick={() => handleDownload(composer)}
+                return selected ? (
+                  <label className="composer-card composer-link" key={composer.id}>
+                    <input
+                      type="checkbox"
+                      checked={isDownloaded || selected.has(composer.id)}
+                      disabled={isDownloaded}
+                      onChange={() => toggleSelected(composer.id)}
+                    />
+                    <span className="composer-card-main">{content}</span>
+                  </label>
+                ) : (
+                  <Link
+                    className="composer-card composer-link"
+                    key={composer.id}
+                    to={`/composer/${composer.id}`}
                   >
-                    {downloadingId === composer.id ? (
-                      "..."
-                    ) : (
-                      <IconDownload aria-hidden="true" height="18" width="18" />
-                    )}
-                  </button>
-                )}
-                <Link
-                  aria-label={t("Open {name} page", { name: composer.name })}
-                  className="btn"
-                  to={`/composer/${composer.id}`}
-                >
-                  <IconStreamlineUltimateArrowThickRightBottomCorner3
-                    aria-hidden="true"
-                    height="18"
-                    width="18"
-                  />
-                </Link>
-              </div>
-            </article>
-          ))}
+                    <span className="composer-card-main">{content}</span>
+                  </Link>
+                );
+              })}
+          </section>
+          <Pager
+            page={currentPage}
+            pageCount={pageCount}
+            onChange={changePage}
+          />
 
-          {filteredCatalog.length === 0 && (
+          {found.length === 0 && !error && (
             <div className="empty-state-card">
-              <p className="text-muted">{t("No composers match the current filters.")}</p>
               <p className="text-muted">
-                {t(
-                  'Did you type "{query}" correctly? If this artist is not present, you can suggest to add it in the contact area.',
-                  { query: trimmedQuery },
-                )}
+                {t("No composers match the current filters.")}
               </p>
+              <MissingWorkForm key={query} composer={query.trim()} />
             </div>
           )}
-        </section>
+        </>
       )}
     </main>
   );

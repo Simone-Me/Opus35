@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { t } from "../lib/i18n";
 import { fold } from "../lib/importer/normalize";
+import MissingWorkForm from "./MissingWorkForm";
 import { getFullWorksIndex } from "../services/catalogService";
 
 const MAX_RESULTS = 8;
@@ -78,7 +79,7 @@ function WorkPicker({ initialQuery = "", excludedIds, onPick }) {
         </p>
       )}
       {works && query.trim().length >= 3 && results.length === 0 && (
-        <p className="text-muted">{t("No works match the current filters.")}</p>
+        <MissingWorkForm title={query.trim()} />
       )}
       {results.length > 0 && (
         <ul className="user-list">

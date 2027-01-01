@@ -1,14 +1,10 @@
+import { CREDIT_NAMES } from "./eveningFields.js";
+
 // One work can be heard at many concerts: details.heard is a list. Entries
 // saved before that change hold a single object, read here as a list of one.
 const LEGACY_CONCERT_ID = "first";
 
-export const EVENING_FIELDS = [
-  "date",
-  "place",
-  "orchestra",
-  "conductor",
-  "stageDirector",
-];
+export const EVENING_FIELDS = ["date", "place", ...CREDIT_NAMES];
 
 // The day changes at the user's midnight, not at midnight UTC.
 export function toDayKey(value = new Date()) {
@@ -71,9 +67,40 @@ function getComposerName(work) {
   return composer?.name || "";
 }
 
+const getVocalKey = ({ role, name }) =>
+  `${role || ""}|${(name || "").trim().toLowerCase()}`;
+
+// Details of single works that differ from the rest of the evening stay with
+// their work ("own", "ownVocals"), so editing the evening cannot mix them up.
+function separateOwnDetails(evening, concerts) {
+  const common = concerts.slice(1).reduce(
+    (lines, concert) => {
+      const keys = new Set((concert.vocals || []).map(getVocalKey));
+      return lines.filter((line) => keys.has(getVocalKey(line)));
+    },
+    concerts[0].vocals || [],
+  );
+  const commonKeys = new Set(common.map(getVocalKey));
+
+  evening.vocals = common;
+  evening.works.forEach((work, index) => {
+    work.ownVocals = (concerts[index].vocals || []).filter(
+      (line) => !commonKeys.has(getVocalKey(line)),
+    );
+    work.own = Object.fromEntries(
+      CREDIT_NAMES.map((field) => [field, concerts[index][field]]).filter(
+        ([field, value]) => value && value !== evening[field],
+      ),
+    );
+  });
+
+  return evening;
+}
+
 // All works heard on the same day in the same place are one evening.
 function groupEvenings(logs, isWanted) {
   const evenings = new Map();
+  const concertsOf = new Map();
 
   logs.forEach((log) => {
     getConcerts(log).forEach((concert) => {
@@ -81,7 +108,7 @@ function groupEvenings(logs, isWanted) {
         return;
       }
 
-      const key = `${concert.date}|${(concert.place || "").trim().toLowerCase()}`;
+      const key = `${concert.date || concert.id}|${(concert.place || "").trim().toLowerCase()}`;
       const evening = evenings.get(key) || { id: key, vocals: [], works: [] };
 
       EVENING_FIELDS.forEach((field) => {
@@ -94,12 +121,25 @@ function groupEvenings(logs, isWanted) {
         composerName: getComposerName(log.works),
       });
       evenings.set(key, evening);
+      concertsOf.set(key, [...(concertsOf.get(key) || []), concert]);
     });
   });
 
-  return [...evenings.values()].sort((left, right) =>
-    left.date.localeCompare(right.date),
-  );
+  return [...evenings.values()]
+    .map((evening) => separateOwnDetails(evening, concertsOf.get(evening.id)))
+    .sort((left, right) => left.date.localeCompare(right.date));
+}
+
+// Every evening of the journal, the oldest first, with its status.
+export function getAllEvenings(logs, today = toDayKey()) {
+  return ["attended", "toConfirm", "scheduled"]
+    .flatMap((status) =>
+      groupEvenings(
+        logs,
+        (concert) => getConcertStatus(concert, today) === status,
+      ).map((evening) => ({ ...evening, status })),
+    )
+    .sort((left, right) => left.date.localeCompare(right.date));
 }
 
 export function getEveningsToConfirm(logs, today = toDayKey()) {
@@ -168,8 +208,13 @@ export function applyConcertChange(concerts, change, today = toDayKey()) {
         return item;
       }
 
-      return change.isCompletion
-        ? { ...concert, ...withoutEmpty(item) }
+      if (change.isCompletion) {
+        return { ...concert, ...withoutEmpty(item) };
+      }
+
+      // Correcting a name does not mean that the concert took place.
+      return change.isCorrection
+        ? { ...item, ...concert }
         : withScheduledFlag({ ...item, ...concert }, today);
     });
   }
@@ -196,17 +241,20 @@ export function getEveningChanges(evening, previousWorks = []) {
     EVENING_FIELDS.map((field) => [field, (evening[field] || "").trim()]),
   );
 
-  if (evening.vocals?.length > 0) {
-    shared.vocals = evening.vocals;
-  }
-
   return [
     ...previousWorks
       .filter((work) => !kept.has(work.workId))
       .map((work) => ({ workId: work.workId, removeId: work.concertId })),
     ...evening.works.map((work) => ({
       workId: work.workId,
-      concert: { ...shared, ...(work.concertId ? { id: work.concertId } : {}) },
+      concert: {
+        ...shared,
+        ...(work.own || {}),
+        ...(evening.vocals?.length > 0 || work.ownVocals
+          ? { vocals: [...(evening.vocals || []), ...(work.ownVocals || [])] }
+          : {}),
+        ...(work.concertId ? { id: work.concertId } : {}),
+      },
     })),
   ];
 }
